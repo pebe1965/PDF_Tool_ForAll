@@ -460,6 +460,11 @@ export async function applyAnnotationsToPdf(
   const redactionsByPage = new Map<number, RedactionAnnotation[]>();
   for (const ann of annotations) {
     if (ann.type === 'redaction') {
+      const isTranslucentFill =
+        (!ann.method || ann.method === 'fill') &&
+        ann.fillOpacity !== undefined &&
+        ann.fillOpacity < 100;
+      if (isTranslucentFill) continue; // drawn once in exact layer order below so opacity never doubles
       const list = redactionsByPage.get(ann.pageNumber) || [];
       list.push(ann);
       redactionsByPage.set(ann.pageNumber, list);
@@ -479,16 +484,73 @@ export async function applyAnnotationsToPdf(
 
   const updatedPages = pdfDoc.getPages();
 
-  // 2. Apply all other annotations (Highlights first so they sit behind added text, then shapes/drawings/text/images)
-  const sortedAnnotations = [...annotations].filter((a) => a.type !== 'redaction').sort((a, b) => {
-    if (a.type === 'highlight' && b.type !== 'highlight') return -1;
-    if (a.type !== 'highlight' && b.type === 'highlight') return 1;
-    return 0;
-  });
+  // 2. Apply all annotations in their EXACT user-defined layer order (so Vordergrund/Hintergrund matches screen & print 1:1).
+  // For redactions: Step 1 already burned all redactions into the underlying PDF raster for DSGVO security.
+  // If a 'fill' Farbbalken sits ABOVE another added annotation on the same page, we also draw it at its layer position.
+  const seenNonRedactionOnPage = new Set<number>();
 
-  for (const ann of sortedAnnotations) {
+  for (const ann of annotations) {
     const pageIndex = ann.pageNumber - 1;
     if (pageIndex < 0 || pageIndex >= updatedPages.length) continue;
+
+    if (ann.type === 'redaction') {
+      const isFill = !ann.method || ann.method === 'fill';
+      const isTranslucentFill = isFill && ann.fillOpacity !== undefined && ann.fillOpacity < 100;
+      if (!isFill || (!isTranslucentFill && !seenNonRedactionOnPage.has(ann.pageNumber))) {
+        continue;
+      }
+      const page = updatedPages[pageIndex];
+      const view = displayedPage(page);
+      const { width: pageWidth, height: pageHeight } = view;
+      const transformPage = !!(view.angle || view.x || view.y);
+      if (transformPage) {
+        page.pushOperators(
+          pushGraphicsState(),
+          concatTransformationMatrix(view.a, view.b, view.c, view.d, view.x, view.y)
+        );
+      }
+      const rx = ann.x * pageWidth;
+      const rw = ann.width * pageWidth;
+      const rh = ann.height * pageHeight;
+      const ry = pageHeight - ((ann.y + ann.height) * pageHeight);
+      const opacity = ann.fillOpacity !== undefined ? ann.fillOpacity : 100;
+      if (ann.fillType === 'gradient') {
+        const fakeShape: ShapeAnnotation = {
+          id: ann.id,
+          type: 'shape',
+          pageNumber: ann.pageNumber,
+          shapeType: 'rect',
+          x: ann.x,
+          y: ann.y,
+          width: ann.width,
+          height: ann.height,
+          color: ann.color || '#000000',
+          strokeWidth: 0,
+          isFilled: true,
+          fillType: 'gradient',
+          fillColor: ann.color || '#000000',
+          fillColorEnd: ann.fillColorEnd || '#374151',
+          fillGradientAngle: ann.fillGradientAngle ?? 135,
+          fillOpacity: opacity,
+        };
+        const { bytes } = await renderShapeToPngBytes(fakeShape, rw, rh);
+        const embedded = await pdfDoc.embedPng(bytes);
+        page.drawImage(embedded, { x: Math.max(0, rx), y: Math.max(0, ry), width: rw, height: rh });
+      } else {
+        page.drawRectangle({
+          x: Math.max(0, rx),
+          y: Math.max(0, ry),
+          width: rw,
+          height: rh,
+          color: hexToRgb(ann.color || '#000000'),
+          opacity: Math.max(0, Math.min(1, opacity / 100)),
+        });
+      }
+      if (transformPage) page.pushOperators(popGraphicsState());
+      continue;
+    }
+
+    seenNonRedactionOnPage.add(ann.pageNumber);
 
     const page = updatedPages[pageIndex];
     const view = displayedPage(page);

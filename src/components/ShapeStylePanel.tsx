@@ -99,7 +99,7 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
 
   return (
     <div
-      className={`absolute ${placeBelow ? 'top-full mt-2' : '-top-12'} left-0 z-30`}
+      className={`absolute ${placeBelow ? 'top-full mt-2' : '-top-12'} left-0 z-50`}
       onPointerDown={(e) => e.stopPropagation()}
       onClick={(e) => e.stopPropagation()}
     >

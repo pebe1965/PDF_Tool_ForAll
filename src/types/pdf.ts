@@ -71,6 +71,14 @@ export interface RedactionAnnotation {
   strength?: number;
   /** Farbe für method 'fill' */
   color?: string;
+  /** Art der Füllung für Farbbalken ('solid' | 'gradient') */
+  fillType?: 'solid' | 'gradient';
+  /** Zweite Farbe für Farbverlauf beim Farbbalken */
+  fillColorEnd?: string;
+  /** Winkel des Farbverlaufs in Grad (0..360) */
+  fillGradientAngle?: number;
+  /** Deckkraft für Farbbalken in Prozent (0..100, Standard 100) */
+  fillOpacity?: number;
 }
 
 export interface ShapePoint {

@@ -113,6 +113,24 @@ export function getShapeFillCss(sh: ShapeAnnotation): string {
   return hexToRgbaCss(start, opacity);
 }
 
+/** Returns CSS background value for a Farbbalken (RedactionAnnotation with method === 'fill') */
+export function getFillBarCss(bar: {
+  color?: string;
+  fillType?: 'solid' | 'gradient';
+  fillColorEnd?: string;
+  fillGradientAngle?: number;
+  fillOpacity?: number;
+}): string {
+  const opacity = bar.fillOpacity !== undefined ? bar.fillOpacity : 100;
+  const start = bar.color || '#000000';
+  if (bar.fillType === 'gradient') {
+    const end = bar.fillColorEnd || '#374151';
+    const angle = bar.fillGradientAngle !== undefined ? bar.fillGradientAngle : 135;
+    return `linear-gradient(${angle}deg, ${hexToRgbaCss(start, opacity)}, ${hexToRgbaCss(end, opacity)})`;
+  }
+  return hexToRgbaCss(start, opacity);
+}
+
 export const DEFAULT_ARROW_POINTS: ShapePoint[] = [
   { x: 0.06, y: 0.5 },
   { x: 0.94, y: 0.5 },

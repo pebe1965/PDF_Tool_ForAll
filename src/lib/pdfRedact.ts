@@ -1,5 +1,6 @@
 import type { PDFDocument } from 'pdf-lib';
 import { applyRegionToCanvas, pdfRedactionRegion, type RedactMethod } from './imageEngine';
+import { createAngleLinearGradient, hexToRgbaCss } from './shapeEngine';
 import { pdfjsLib } from './pdfWorker';
 
 /** Eine Schwärzung auf einer PDF-Seite (Werte 0..1 der Seite, Ursprung oben links). */
@@ -13,6 +14,10 @@ export interface PdfRedaction {
   method?: RedactMethod;
   strength?: number;
   color?: string;
+  fillType?: 'solid' | 'gradient';
+  fillColorEnd?: string;
+  fillGradientAngle?: number;
+  fillOpacity?: number;
 }
 
 /**
@@ -53,7 +58,37 @@ export async function burnRedactionsIntoPdf(
       await pdfJsPage.render({ canvasContext: ctx, viewport }).promise;
 
       for (const red of list) {
-        applyRegionToCanvas(canvas, pdfRedactionRegion(red, canvas.width, canvas.height));
+        const isFill = !red.method || red.method === 'fill';
+        const hasFancyFill =
+          isFill &&
+          (red.fillType === 'gradient' ||
+            (red.fillOpacity !== undefined && red.fillOpacity < 100));
+        if (hasFancyFill) {
+          const rx = red.x * canvas.width;
+          const ry = red.y * canvas.height;
+          const rw = Math.max(1, red.width * canvas.width);
+          const rh = Math.max(1, red.height * canvas.height);
+          const opacity = red.fillOpacity !== undefined ? red.fillOpacity : 100;
+          const startHex = red.color || '#000000';
+          ctx.save();
+          ctx.translate(rx, ry);
+          if (red.fillType === 'gradient') {
+            ctx.fillStyle = createAngleLinearGradient(
+              ctx,
+              rw,
+              rh,
+              red.fillGradientAngle ?? 135,
+              hexToRgbaCss(startHex, opacity),
+              hexToRgbaCss(red.fillColorEnd || '#374151', opacity)
+            );
+          } else {
+            ctx.fillStyle = hexToRgbaCss(startHex, opacity);
+          }
+          ctx.fillRect(0, 0, rw, rh);
+          ctx.restore();
+        } else {
+          applyRegionToCanvas(canvas, pdfRedactionRegion(red, canvas.width, canvas.height));
+        }
       }
 
       const jpgBytes = await new Promise<ArrayBuffer>((resolve, reject) =>

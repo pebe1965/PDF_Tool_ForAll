@@ -1,9 +1,11 @@
 import { TextArtPreview } from './TextArtPreview';
 import { ShapeStylePanel } from './ShapeStylePanel';
+import { FillStylePopover } from './FillStylePopover';
 import { alignAxis, alignmentTargets } from '../lib/alignment';
 import { AlignmentGuides, type GuidePosition } from './AlignmentGuides';
 import {
   getShapeFillCss,
+  getFillBarCss,
   getArrowPoints,
   buildArrowSvgPaths,
 } from '../lib/shapeEngine';
@@ -37,6 +39,7 @@ import {
   EyeOff,
   Grid3x3,
   Droplets,
+  Palette,
 } from 'lucide-react';
 import {
   TextAnnotation,
@@ -426,7 +429,7 @@ const TextAnnotationItem: React.FC<{
         e.stopPropagation();
         onSelect();
       }}
-      className={`group pointer-events-auto ${isSelected ? 'z-30' : 'z-10'}`}
+      className="group pointer-events-auto"
     >
       {isSelected && isEditing && (
         <div
@@ -752,8 +755,8 @@ const TextAnnotationItem: React.FC<{
         hasBackground ? 'rounded-lg shadow-sm border border-gray-300/60 p-1' : ''
       } ${
         isSelected
-          ? 'ring-2 ring-[#0071E3] ring-offset-2 rounded-xl bg-white/85 shadow-xl z-30'
-          : 'hover:ring-1 hover:ring-blue-300 rounded-xl hover:bg-white/40 z-10'
+          ? 'ring-2 ring-[#0071E3] ring-offset-2 rounded-xl bg-white/85 shadow-xl'
+          : 'hover:ring-1 hover:ring-blue-300 rounded-xl hover:bg-white/40'
       }`}
     >
       {/* External Drag Handle Tab (does not push or displace text inside box) */}
@@ -1148,8 +1151,8 @@ const ImageAnnotationItem: React.FC<{
       onPointerDown={onStartDrag}
       className={`pointer-events-auto group cursor-move select-none ${
         isSelected
-          ? 'ring-2 ring-[#0071E3] ring-offset-2 rounded-xl shadow-2xl bg-blue-50/20 z-30'
-          : 'hover:ring-1 hover:ring-blue-300 rounded-xl hover:bg-black/5 z-10'
+          ? 'ring-2 ring-[#0071E3] ring-offset-2 rounded-xl shadow-2xl bg-blue-50/20'
+          : 'hover:ring-1 hover:ring-blue-300 rounded-xl hover:bg-black/5'
       }`}
       title="Gedrückt halten zum freien Verschieben – an den Ecken/Rändern ziehen für Größe"
     >
@@ -1338,6 +1341,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   const [guides, setGuides] = useState<GuidePosition>({});
+  const [openRedactionColorId, setOpenRedactionColorId] = useState<string | null>(null);
   // Dragging state
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragStartPos, setDragStartPos] = useState<{
@@ -1750,20 +1754,48 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
           return (
             <div key={ann.id} onPointerDown={e => handlePointerDownDrag(e, ann)}
               onClick={e => { e.stopPropagation(); onSelectAnnotation(ann.id); }}
-              className={`absolute pointer-events-auto cursor-move border border-slate-500 bg-white text-slate-600 ${isSelected ? 'ring-2 ring-blue-500 z-20' : ''}`}
+              className={`absolute pointer-events-auto cursor-move border border-slate-500 bg-white text-slate-600 ${isSelected ? 'ring-2 ring-blue-500' : ''}`}
               style={{ left: ann.x * pageWidth, top: ann.y * pageHeight, width: ann.width * pageWidth, height: ann.height * pageHeight }}>
               <span className="block truncate px-1 text-xs">{ann.name || 'Formularfeld'}</span>
               {isSelected && <>
-                <div className="absolute left-0 bottom-full flex items-center gap-2 rounded-lg bg-slate-800 text-white p-2 text-xs shadow"
+                <div className="absolute left-0 bottom-full mb-1.5 flex items-center gap-1.5 rounded-xl bg-[#1D1D1F] text-white px-2 py-1.5 text-xs shadow-xl z-50 whitespace-nowrap"
                   onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
-                  <input aria-label="Feldname" placeholder="Feldname" className="w-24 rounded text-black px-1"
+                  <input aria-label="Feldname" placeholder="Feldname" className="w-24 rounded text-black px-1.5 py-0.5"
                     value={ann.name} onChange={e => onUpdateAnnotation({ ...ann, name: e.target.value })} />
-                  <label className="flex gap-1"><input type="checkbox" checked={ann.multiline}
+                  <label className="flex items-center gap-1"><input type="checkbox" checked={ann.multiline}
                     onChange={e => onUpdateAnnotation({ ...ann, multiline: e.target.checked })} />Mehrzeilig</label>
-                  <button title="Feld löschen" onClick={() => onDeleteAnnotation(ann.id)}><Trash2 size={14}/></button>
+                  {onReorderAnnotation && (
+                    <>
+                      <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
+                      <button
+                        type="button"
+                        onClick={() => onReorderAnnotation(ann.id, 'sendToBack')}
+                        className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                        title="In den Hintergrund"
+                      >
+                        <ArrowDown size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onReorderAnnotation(ann.id, 'bringToFront')}
+                        className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                        title="In den Vordergrund"
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    title="Feld löschen"
+                    onClick={() => onDeleteAnnotation(ann.id)}
+                    className="p-1 hover:bg-red-500 rounded text-red-300 hover:text-white cursor-pointer"
+                  >
+                    <Trash2 size={12}/>
+                  </button>
                 </div>
                 <div title="Feldgröße ändern" onPointerDown={e => handlePointerDownBoxResize(e, ann)}
-                  className="absolute -bottom-2 -right-2 w-4 h-4 bg-blue-600 rounded-full cursor-se-resize ring-2 ring-white" />
+                  className="absolute -bottom-2 -right-2 w-4 h-4 bg-blue-600 rounded-full cursor-se-resize ring-2 ring-white z-40" />
               </>}
             </div>
           );
@@ -1785,9 +1817,6 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 top: `${topPx}px`,
                 width: `${widthPx}px`,
                 height: `${heightPx}px`,
-                backgroundColor: hl.color || '#FACC15',
-                opacity: 0.42,
-                mixBlendMode: 'multiply',
               }}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1795,22 +1824,31 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               }}
               onPointerDown={(e) => handlePointerDownDrag(e, hl)}
               className={`pointer-events-auto cursor-move rounded-sm ${
-                isSelected ? 'ring-2 ring-[#0071E3] ring-offset-1 z-20' : 'hover:ring-1 hover:ring-amber-500'
+                isSelected ? 'ring-2 ring-[#0071E3] ring-offset-1' : 'hover:ring-1 hover:ring-amber-500'
               }`}
             >
+              <div
+                className="w-full h-full rounded-sm pointer-events-none"
+                style={{
+                  backgroundColor: hl.color || '#FACC15',
+                  opacity: 0.42,
+                  mixBlendMode: 'multiply',
+                }}
+              />
               {isSelected && (
                 <>
                   <div
-                    style={{ opacity: 2.4 }}
-                    className="absolute -top-10 left-0 flex items-center gap-1.5 bg-[#1D1D1F] text-white px-2 py-1 rounded-xl shadow-xl text-xs z-30 whitespace-nowrap"
+                    className="absolute -top-10 left-0 flex items-center gap-1.5 bg-[#1D1D1F] text-white px-2 py-1 rounded-xl shadow-xl text-xs z-50 whitespace-nowrap"
                     onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
                   >
                     {['#FACC15', '#4ADE80', '#F472B6', '#60A5FA'].map((c) => (
                       <button
                         key={c}
+                        type="button"
                         onClick={() => onUpdateAnnotation({ ...hl, color: c })}
                         style={{ backgroundColor: c }}
-                        className={`w-4 h-4 rounded-full border border-white/60 ${
+                        className={`w-4 h-4 rounded-full border border-white/60 cursor-pointer ${
                           hl.color === c ? 'scale-125 ring-2 ring-white' : ''
                         }`}
                       />
@@ -1818,16 +1856,38 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                     <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
                     {onDuplicateAnnotation && (
                       <button
+                        type="button"
                         onClick={() => onDuplicateAnnotation(hl)}
-                        className="p-1 hover:bg-white/20 rounded"
+                        className="p-1 hover:bg-white/20 rounded cursor-pointer"
                         title="Duplizieren"
                       >
                         <Copy size={12} />
                       </button>
                     )}
+                    {onReorderAnnotation && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => onReorderAnnotation(hl.id, 'sendToBack')}
+                          className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                          title="In den Hintergrund"
+                        >
+                          <ArrowDown size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onReorderAnnotation(hl.id, 'bringToFront')}
+                          className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                          title="In den Vordergrund"
+                        >
+                          <ArrowUp size={12} />
+                        </button>
+                      </>
+                    )}
                     <button
+                      type="button"
                       onClick={() => onDeleteAnnotation(hl.id)}
-                      className="p-1 hover:bg-red-500 rounded text-red-300 hover:text-white"
+                      className="p-1 hover:bg-red-500 rounded text-red-300 hover:text-white cursor-pointer"
                       title="Löschen"
                     >
                       <Trash2 size={12} />
@@ -1835,7 +1895,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                   </div>
                   <div
                     onPointerDown={(e) => handlePointerDownBoxResize(e, hl)}
-                    className="absolute -bottom-2 -right-2 w-4 h-4 bg-[#0071E3] rounded-full cursor-se-resize ring-2 ring-white shadow z-30"
+                    className="absolute -bottom-2 -right-2 w-4 h-4 bg-[#0071E3] rounded-full cursor-se-resize ring-2 ring-white shadow z-40"
                   />
                 </>
               )}
@@ -1852,9 +1912,13 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
           const method: RedactMethod = red.method || 'fill';
           const strength = red.strength ?? PDF_REDACTION_DEFAULT_STRENGTH;
           const fillColor = red.color || '#000000';
-          const secure = isMethodSecure(method, strength);
+          const fillOpacity = red.fillOpacity !== undefined ? red.fillOpacity : 100;
+          const fillBgCss = getFillBarCss(red);
+          const secure = method === 'fill' ? fillOpacity >= 100 : isMethodSecure(method, strength);
+          const showColorPanel = openRedactionColorId === red.id && method === 'fill';
           const setMethod = (m: RedactMethod) => {
             setLastPdfRedactionMethod(m);
+            if (m !== 'fill' && openRedactionColorId === red.id) setOpenRedactionColorId(null);
             onUpdateAnnotation({ ...red, method: m });
           };
 
@@ -1867,7 +1931,6 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 top: `${topPx}px`,
                 width: `${widthPx}px`,
                 height: `${heightPx}px`,
-                backgroundColor: method === 'fill' ? fillColor : undefined,
               }}
               onClick={(e) => {
                 e.stopPropagation();
@@ -1876,88 +1939,153 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               onPointerDown={(e) => handlePointerDownDrag(e, red)}
               className={`pointer-events-auto cursor-move flex items-center justify-center ${
                 isSelected
-                  ? 'ring-2 ring-red-500 ring-offset-1 z-20'
-                  : 'border border-red-500/60 hover:ring-1 hover:ring-red-400 z-10'
+                  ? 'ring-2 ring-red-500 ring-offset-1'
+                  : 'border border-red-500/60 hover:ring-1 hover:ring-red-400'
               }`}
               title={`${METHOD_LABELS[method]}: Darunterliegender Inhalt wird beim Speichern unwiderruflich entfernt`}
             >
-              {method !== 'fill' && (
+              {method === 'fill' ? (
+                <div
+                  className="absolute inset-0 pointer-events-none flex items-center justify-center"
+                  style={{ background: fillBgCss }}
+                >
+                  {red.fillType !== 'gradient' &&
+                    fillColor.toLowerCase() === '#000000' &&
+                    fillOpacity >= 100 && (
+                      <span className="text-[9px] font-mono font-bold text-red-400/80 uppercase tracking-wider truncate px-1 pointer-events-none">
+                        {heightPx > 14 && widthPx > 55 ? 'DSGVO-SCHWÄRZUNG' : ''}
+                      </span>
+                    )}
+                </div>
+              ) : (
                 <RedactionPreview red={red} pageWidth={pageWidth} pageCanvas={pageCanvas} pageRenderVersion={pageRenderVersion} />
-              )}
-              {method === 'fill' && fillColor.toLowerCase() === '#000000' && (
-                <span className="text-[9px] font-mono font-bold text-red-400/80 uppercase tracking-wider truncate px-1 pointer-events-none">
-                  {heightPx > 14 && widthPx > 55 ? 'DSGVO-SCHWÄRZUNG' : ''}
-                </span>
               )}
 
               {isSelected && (
                 <>
                   <div
-                    className="absolute -top-10 left-0 flex items-center gap-1 bg-[#1D1D1F] text-white px-2 py-1 rounded-xl shadow-xl text-[11px] z-30 whitespace-nowrap"
+                    className={`absolute ${red.y < 0.12 ? 'top-full mt-2' : '-top-11'} left-0 z-50`}
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <ShieldAlert size={12} className={secure ? 'text-emerald-400' : 'text-amber-400'} />
-                    {(['fill', 'pixelate', 'blur', 'frosted'] as RedactMethod[]).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        onClick={() => setMethod(m)}
-                        aria-pressed={method === m}
-                        className={`flex items-center gap-1 px-1.5 py-1 rounded-lg ${method === m ? 'bg-white text-[#1D1D1F] font-semibold' : 'hover:bg-white/20'}`}
-                        title={METHOD_LABELS[m]}
-                      >
-                        {REDACTION_METHOD_ICONS[m]}
-                        {method === m && <span>{METHOD_LABELS[m]}</span>}
-                      </button>
-                    ))}
-                    <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
-                    {method === 'fill' ? (
-                      ['#000000', '#FFFFFF', '#6B7280'].map((c) => (
+                    <div className="flex items-center gap-1 bg-[#1D1D1F] text-white px-2 py-1 rounded-xl shadow-xl text-[11px] whitespace-nowrap">
+                      <ShieldAlert size={12} className={secure ? 'text-emerald-400' : 'text-amber-400'} />
+                      {(['fill', 'pixelate', 'blur', 'frosted'] as RedactMethod[]).map((m) => (
                         <button
-                          key={c}
+                          key={m}
                           type="button"
-                          title={c === '#000000' ? 'Schwarz' : c === '#FFFFFF' ? 'Weiß (unsichtbar abdecken)' : 'Grau'}
-                          onClick={() => onUpdateAnnotation({ ...red, color: c })}
-                          className={`w-4 h-4 rounded-full border ${fillColor.toLowerCase() === c.toLowerCase() ? 'border-white ring-2 ring-[#0071E3]' : 'border-white/50'}`}
-                          style={{ backgroundColor: c }}
-                        />
-                      ))
-                    ) : (
-                      <label className="flex items-center gap-1" title={secure ? 'Stärke – sicher' : 'Stärke – zu schwach für Text, bitte erhöhen'}>
-                        <span className="text-white/70">Stärke</span>
-                        <input
-                          type="range"
-                          min={1}
-                          max={100}
-                          value={strength}
-                          onChange={(e) => onUpdateAnnotation({ ...red, strength: Number(e.target.value) })}
-                          className="w-20 accent-[#0071E3]"
-                        />
-                        {!secure && <span className="text-amber-300 font-semibold">schwach</span>}
-                      </label>
-                    )}
-                    <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
-                    {onDuplicateAnnotation && (
+                          onClick={() => setMethod(m)}
+                          aria-pressed={method === m}
+                          className={`flex items-center gap-1 px-1.5 py-1 rounded-lg cursor-pointer ${method === m ? 'bg-white text-[#1D1D1F] font-semibold' : 'hover:bg-white/20'}`}
+                          title={METHOD_LABELS[m]}
+                        >
+                          {REDACTION_METHOD_ICONS[m]}
+                          {method === m && <span>{METHOD_LABELS[m]}</span>}
+                        </button>
+                      ))}
+                      <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
+                      {method === 'fill' ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setOpenRedactionColorId((prev) => (prev === red.id ? null : red.id))
+                          }
+                          className={`flex items-center gap-1.5 px-2 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                            showColorPanel
+                              ? 'bg-[#0071E3] text-white'
+                              : 'bg-white/10 hover:bg-white/20 text-white'
+                          }`}
+                          title="Farbpalette, Pastellfarben, Farben mischen, Verläufe & Deckkraft"
+                        >
+                          <span
+                            className="w-3.5 h-3.5 rounded-full border border-white/80 shrink-0"
+                            style={{ background: fillBgCss }}
+                          />
+                          <Palette size={12} />
+                          <span>Farben & Hintergrund</span>
+                        </button>
+                      ) : (
+                        <label className="flex items-center gap-1" title={secure ? 'Stärke – sicher' : 'Stärke – zu schwach für Text, bitte erhöhen'}>
+                          <span className="text-white/70">Stärke</span>
+                          <input
+                            type="range"
+                            min={1}
+                            max={100}
+                            value={strength}
+                            onChange={(e) => onUpdateAnnotation({ ...red, strength: Number(e.target.value) })}
+                            className="w-20 accent-[#0071E3]"
+                          />
+                          {!secure && <span className="text-amber-300 font-semibold">schwach</span>}
+                        </label>
+                      )}
+                      <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
+                      {onDuplicateAnnotation && (
+                        <button
+                          type="button"
+                          onClick={() => onDuplicateAnnotation(red)}
+                          className="p-1 hover:bg-white/20 rounded cursor-pointer"
+                          title="Duplizieren"
+                        >
+                          <Copy size={12} />
+                        </button>
+                      )}
+                      {onReorderAnnotation && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onReorderAnnotation(red.id, 'sendToBack')}
+                            className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                            title="In den Hintergrund"
+                          >
+                            <ArrowDown size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onReorderAnnotation(red.id, 'bringToFront')}
+                            className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                            title="In den Vordergrund"
+                          >
+                            <ArrowUp size={12} />
+                          </button>
+                        </>
+                      )}
                       <button
-                        onClick={() => onDuplicateAnnotation(red)}
-                        className="p-1 hover:bg-white/20 rounded"
-                        title="Duplizieren"
+                        type="button"
+                        onClick={() => onDeleteAnnotation(red.id)}
+                        className="p-1 hover:bg-red-500 rounded text-red-300 hover:text-white cursor-pointer"
+                        title="Löschen"
                       >
-                        <Copy size={12} />
+                        <Trash2 size={12} />
                       </button>
+                    </div>
+
+                    {showColorPanel && (
+                      <FillStylePopover
+                        value={{
+                          color: fillColor,
+                          fillType: red.fillType || 'solid',
+                          fillColorEnd: red.fillColorEnd,
+                          fillGradientAngle: red.fillGradientAngle,
+                          fillOpacity,
+                        }}
+                        onChange={(next) =>
+                          onUpdateAnnotation({
+                            ...red,
+                            color: next.color,
+                            fillType: next.fillType,
+                            fillColorEnd: next.fillColorEnd,
+                            fillGradientAngle: next.fillGradientAngle,
+                            fillOpacity: next.fillOpacity,
+                          })
+                        }
+                        onClose={() => setOpenRedactionColorId(null)}
+                        showRedactionOpacityHint
+                      />
                     )}
-                    <button
-                      onClick={() => onDeleteAnnotation(red.id)}
-                      className="p-1 hover:bg-red-500 rounded text-red-300 hover:text-white"
-                      title="Löschen"
-                    >
-                      <Trash2 size={12} />
-                    </button>
                   </div>
                   <div
                     onPointerDown={(e) => handlePointerDownBoxResize(e, red)}
-                    className="absolute -bottom-2 -right-2 w-4 h-4 bg-red-600 rounded-full cursor-se-resize ring-2 ring-white shadow z-30"
+                    className="absolute -bottom-2 -right-2 w-4 h-4 bg-red-600 rounded-full cursor-se-resize ring-2 ring-white shadow z-40"
                   />
                 </>
               )}
@@ -2005,7 +2133,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               }}
               onPointerDown={(e) => handlePointerDownDrag(e, sh)}
               className={`pointer-events-auto cursor-move ${
-                isSelected ? 'ring-2 ring-[#0071E3] ring-offset-2 z-20' : 'hover:ring-1 hover:ring-blue-300 z-10'
+                isSelected ? 'ring-2 ring-[#0071E3] ring-offset-2' : 'hover:ring-1 hover:ring-blue-300'
               }`}
             >
               {sh.shapeType === 'rect' ? (
@@ -2187,7 +2315,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               }}
               onPointerDown={(e) => handlePointerDownDrag(e, art)}
               className={`pointer-events-auto cursor-move ${
-                isSelected ? 'ring-2 ring-[#0071E3] ring-offset-2 rounded-xl z-20' : 'hover:ring-1 hover:ring-blue-300 rounded z-10'
+                isSelected ? 'ring-2 ring-[#0071E3] ring-offset-2 rounded-xl' : 'hover:ring-1 hover:ring-blue-300 rounded'
               }`}
             >
               <TextArtPreview text={art.text} markup={svgMarkup} align={art.textAlign} />
@@ -2195,7 +2323,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               {isSelected && (
                 <>
                   <div
-                    className={`absolute ${art.y < 0.08 ? 'top-full mt-2' : '-top-11'} left-0 flex items-center gap-1.5 bg-[#1D1D1F] text-white px-2.5 py-1.5 rounded-xl shadow-xl text-xs z-30 whitespace-nowrap`}
+                    className={`absolute ${art.y < 0.08 ? 'top-full mt-2' : '-top-11'} left-0 flex items-center gap-1.5 bg-[#1D1D1F] text-white px-2.5 py-1.5 rounded-xl shadow-xl text-xs z-50 whitespace-nowrap`}
                     onPointerDown={(e) => e.stopPropagation()}
                   >
                     {onEditTextArt && (
@@ -2326,28 +2454,71 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
           const pointsStr = draw.points
             .map((p) => `${p.x * pageWidth},${p.y * pageHeight}`)
             .join(' ');
+          const minX = Math.min(...draw.points.map((p) => p.x)) * pageWidth;
+          const minY = Math.min(...draw.points.map((p) => p.y)) * pageHeight;
 
           return (
-            <svg
-              key={draw.id}
-              className="absolute inset-0 w-full h-full pointer-events-none z-10"
-            >
-              <polyline
-                points={pointsStr}
-                fill="none"
-                stroke={draw.color || '#0071E3'}
-                strokeWidth={draw.strokeWidth || 2.5}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onSelectAnnotation(draw.id);
-                }}
-                className={`pointer-events-auto cursor-pointer ${
-                  isSelected ? 'filter drop-shadow-[0_0_4px_rgba(0,113,227,0.8)]' : ''
-                }`}
-              />
-            </svg>
+            <div key={draw.id} className="absolute inset-0 pointer-events-none">
+              <svg className="absolute inset-0 w-full h-full pointer-events-none">
+                <polyline
+                  points={pointsStr}
+                  fill="none"
+                  stroke={draw.color || '#0071E3'}
+                  strokeWidth={draw.strokeWidth || 2.5}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onSelectAnnotation(draw.id);
+                  }}
+                  className={`pointer-events-auto cursor-pointer ${
+                    isSelected ? 'filter drop-shadow-[0_0_4px_rgba(0,113,227,0.8)]' : ''
+                  }`}
+                />
+              </svg>
+              {isSelected && (
+                <div
+                  style={{
+                    left: `${Math.max(8, Math.min(pageWidth - 140, minX))}px`,
+                    top: `${Math.max(8, minY - 38)}px`,
+                  }}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute pointer-events-auto flex items-center gap-1 bg-[#1D1D1F] text-white px-2 py-1 rounded-xl shadow-xl text-xs z-50 whitespace-nowrap"
+                >
+                  <span className="text-[11px] font-semibold text-gray-300 px-1">Zeichnung</span>
+                  {onReorderAnnotation && (
+                    <>
+                      <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
+                      <button
+                        type="button"
+                        onClick={() => onReorderAnnotation(draw.id, 'sendToBack')}
+                        className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                        title="In den Hintergrund"
+                      >
+                        <ArrowDown size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onReorderAnnotation(draw.id, 'bringToFront')}
+                        className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                        title="In den Vordergrund"
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onDeleteAnnotation(draw.id)}
+                    className="p-1 hover:bg-red-500 rounded text-red-300 hover:text-white cursor-pointer"
+                    title="Löschen"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              )}
+            </div>
           );
         }
 
@@ -2375,8 +2546,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               onPointerDown={(e) => handlePointerDownDrag(e, sigAnn)}
               className={`pointer-events-auto group cursor-move select-none p-1 ${
                 isSelected
-                  ? 'border-2 border-[#0071E3] rounded-lg shadow-lg bg-blue-50/10 z-20'
-                  : 'hover:border hover:border-blue-300 z-10'
+                  ? 'border-2 border-[#0071E3] rounded-lg shadow-lg bg-blue-50/10'
+                  : 'hover:border hover:border-blue-300'
               }`}
             >
               <img
@@ -2386,16 +2557,51 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               />
 
               {isSelected && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onDeleteAnnotation(sigAnn.id);
-                  }}
-                  className="absolute -top-3 -right-3 w-6 h-6 rounded-full bg-red-600 text-white flex items-center justify-center shadow-md hover:bg-red-700 transition z-30"
-                  title="Unterschrift entfernen"
+                <div
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  className={`absolute ${sigAnn.y < 0.08 ? 'top-full mt-2' : '-top-10'} left-0 flex items-center gap-1 bg-[#1D1D1F] text-white px-2 py-1 rounded-xl shadow-xl text-xs z-50 whitespace-nowrap`}
                 >
-                  <Trash2 size={12} />
-                </button>
+                  <span className="text-[11px] font-semibold text-gray-300 px-1">Signatur</span>
+                  {onDuplicateAnnotation && (
+                    <button
+                      type="button"
+                      onClick={() => onDuplicateAnnotation(sigAnn)}
+                      className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                      title="Duplizieren"
+                    >
+                      <Copy size={12} />
+                    </button>
+                  )}
+                  {onReorderAnnotation && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => onReorderAnnotation(sigAnn.id, 'sendToBack')}
+                        className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                        title="In den Hintergrund"
+                      >
+                        <ArrowDown size={12} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onReorderAnnotation(sigAnn.id, 'bringToFront')}
+                        className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                        title="In den Vordergrund"
+                      >
+                        <ArrowUp size={12} />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => onDeleteAnnotation(sigAnn.id)}
+                    className="p-1 hover:bg-red-500 rounded text-red-300 hover:text-white cursor-pointer"
+                    title="Unterschrift entfernen"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
               )}
 
               {isSelected && (
