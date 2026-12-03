@@ -212,8 +212,25 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     () => localStorage.getItem('pdf_tool_pencil_only') === 'on'
   );
   const activeStrokePointerIdRef = useRef<number | null>(null);
+  const sketchOverlayRef = useRef<HTMLDivElement | null>(null);
 
   const isSketchMode = activeTool === 'draw-freehand';
+  const isDrawingOverlayActive = isSketchMode && sketchSubTool !== 'select';
+
+  // Prevent iPadOS Safari from firing pointercancel / text-selection / scroll hijack during Apple Pencil strokes
+  useEffect(() => {
+    const el = sketchOverlayRef.current;
+    if (!el || !isDrawingOverlayActive) return;
+    const blockSafariTouchHijack = (ev: TouchEvent) => {
+      if (ev.cancelable) ev.preventDefault();
+    };
+    el.addEventListener('touchstart', blockSafariTouchHijack, { passive: false });
+    el.addEventListener('touchmove', blockSafariTouchHijack, { passive: false });
+    return () => {
+      el.removeEventListener('touchstart', blockSafariTouchHijack);
+      el.removeEventListener('touchmove', blockSafariTouchHijack);
+    };
+  }, [isDrawingOverlayActive]);
 
   const computeFitScale = () => {
     const renderedW = pageContainerRef.current?.offsetWidth || 0;
@@ -3004,20 +3021,12 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 <div
                   ref={pageContainerRef}
                   onClick={handlePageClick}
-                  onPointerDown={handlePagePointerDown}
-                  onPointerMove={handlePagePointerMove}
-                  onPointerUp={handlePagePointerUp}
-                  onPointerCancel={handlePagePointerUp}
                   onDragOver={handleDragOver}
                   onDrop={handleViewportDrop}
                   className={`relative shadow-2xl rounded-sm transition-colors ${
                     activeTool !== 'select' && !(isSketchMode && sketchSubTool === 'select')
                       ? 'cursor-crosshair'
                       : 'cursor-default'
-                  } ${
-                    isSketchMode && sketchSubTool !== 'select' && !pencilOnlyMode
-                      ? 'touch-none'
-                      : ''
                   }`}
                   style={{
                     width: canvasDimensions.width || 'auto',
@@ -3127,31 +3136,41 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
 
                   {/* Overlaid Interactive Annotations Layer */}
                   {canvasDimensions.width > 0 && (
+                    <AnnotationLayer
+                      guidesEnabled={guidesEnabled}
+                      pageNumber={currentPage}
+                      pageWidth={canvasDimensions.width}
+                      pageHeight={canvasDimensions.height}
+                      scale={scale}
+                      annotations={annotations}
+                      onUpdateAnnotation={handleUpdateAnnotation}
+                      onDeleteAnnotation={handleDeleteAnnotation}
+                      onDuplicateAnnotation={handleDuplicateAnnotation}
+                      onReorderAnnotation={handleReorderAnnotation}
+                      onEditTextArt={handleEditTextArt}
+                      selectedAnnotationId={isDrawingOverlayActive ? null : selectedAnnId}
+                      onSelectAnnotation={setSelectedAnnId}
+                      pageCanvas={canvasRef.current}
+                      pageRenderVersion={pageRenderVersion}
+                    />
+                  )}
+
+                  {/* Dedicated Full-Page Drawing Capture Shield (blocks accidental clicks on AnnotationLayer + prevents Safari pointercancel) */}
+                  {isDrawingOverlayActive && (
                     <div
-                      className={
-                        isSketchMode && sketchSubTool !== 'select'
-                          ? 'absolute inset-0 pointer-events-none'
-                          : 'contents'
-                      }
-                    >
-                      <AnnotationLayer
-                        guidesEnabled={guidesEnabled}
-                        pageNumber={currentPage}
-                        pageWidth={canvasDimensions.width}
-                        pageHeight={canvasDimensions.height}
-                        scale={scale}
-                        annotations={annotations}
-                        onUpdateAnnotation={handleUpdateAnnotation}
-                        onDeleteAnnotation={handleDeleteAnnotation}
-                        onDuplicateAnnotation={handleDuplicateAnnotation}
-                        onReorderAnnotation={handleReorderAnnotation}
-                        onEditTextArt={handleEditTextArt}
-                        selectedAnnotationId={selectedAnnId}
-                        onSelectAnnotation={setSelectedAnnId}
-                        pageCanvas={canvasRef.current}
-                        pageRenderVersion={pageRenderVersion}
-                      />
-                    </div>
+                      ref={sketchOverlayRef}
+                      onPointerDown={handlePagePointerDown}
+                      onPointerMove={handlePagePointerMove}
+                      onPointerUp={handlePagePointerUp}
+                      onPointerCancel={handlePagePointerUp}
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute inset-0 z-30 touch-none select-none cursor-crosshair"
+                      style={{
+                        touchAction: 'none',
+                        WebkitUserSelect: 'none',
+                        WebkitTouchCallout: 'none',
+                      }}
+                    />
                   )}
                 </div>
               </div>
