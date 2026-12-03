@@ -5,7 +5,7 @@
   "integrations": [
     {
       "module": "Bearbeiten & Signieren",
-      "description": "Übersichtliche Werkzeugleiste mit Kategorien für Text, Formen, Medien, Design und Schutz. Textfelder drehen und einfärben, Schreibschriften erhalten, unterschreiben, mit Apple Pencil zeichnen (Handballen-Schutz) und WordArt gestalten."
+      "description": "Übersichtliche Werkzeugleiste sowie Vollbild-Zeichenmodus fürs iPad (Apple Pencil, Radiergummi, Lineal, Liniert/Kariert/Punktraster & Form-Erkennung). Textfelder drehen, Schreibschriften erhalten, unterschreiben und WordArt gestalten."
     },
     {
       "module": "Unkenntlich machen",

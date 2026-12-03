@@ -1440,6 +1440,38 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   };
 
+  // Drag a freehand drawing or recognized straight line by shifting all its points
+  const handlePointerDownDrawingDrag = (
+    e: React.PointerEvent,
+    draw: FreehandDrawingAnnotation
+  ) => {
+    e.stopPropagation();
+    onSelectAnnotation(draw.id);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const initialPoints = draw.points.map((p) => ({ ...p }));
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = (ev.clientX - startX) / Math.max(1, pageWidth);
+      const dy = (ev.clientY - startY) / Math.max(1, pageHeight);
+      onUpdateAnnotation({
+        ...draw,
+        points: initialPoints.map((p) => ({
+          x: Math.max(0, Math.min(1, p.x + dx)),
+          y: Math.max(0, Math.min(1, p.y + dy)),
+        })),
+      });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   // Drag an individual control point on an arrow shape (supports rotated arrows)
   const handlePointerDownArrowPoint = (
     e: React.PointerEvent,
@@ -2156,6 +2188,37 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                     boxSizing: 'border-box',
                   }}
                 />
+              ) : sh.shapeType === 'triangle' ? (
+                <svg
+                  viewBox={`0 0 ${Math.max(1, widthPx)} ${Math.max(1, heightPx)}`}
+                  className="w-full h-full overflow-visible pointer-events-none"
+                >
+                  {sh.isFilled && sh.fillType === 'gradient' && (
+                    <defs>
+                      <linearGradient
+                        id={`tri-grad-${sh.id}`}
+                        gradientTransform={`rotate(${(sh.fillGradientAngle ?? 135) - 90} 0.5 0.5)`}
+                      >
+                        <stop offset="0%" stopColor={sh.fillColor || sh.color || '#0071E3'} />
+                        <stop offset="100%" stopColor={sh.fillColorEnd || '#FFFFFF'} />
+                      </linearGradient>
+                    </defs>
+                  )}
+                  <polygon
+                    points={`${(widthPx / 2).toFixed(1)},${(scaledStroke / 2 + 1).toFixed(1)} ${(widthPx - scaledStroke / 2 - 1).toFixed(1)},${(heightPx - scaledStroke / 2 - 1).toFixed(1)} ${(scaledStroke / 2 + 1).toFixed(1)},${(heightPx - scaledStroke / 2 - 1).toFixed(1)}`}
+                    fill={
+                      sh.isFilled
+                        ? sh.fillType === 'gradient'
+                          ? `url(#tri-grad-${sh.id})`
+                          : sh.fillColor || sh.color || '#0071E3'
+                        : 'none'
+                    }
+                    fillOpacity={(sh.fillOpacity ?? 100) / 100}
+                    stroke={strokeW > 0 ? strokeC : 'none'}
+                    strokeWidth={scaledStroke}
+                    strokeLinejoin="round"
+                  />
+                </svg>
               ) : sh.shapeType === 'arrow' && arrowSvg ? (
                 <div
                   className="w-full h-full relative"
@@ -2452,16 +2515,32 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
         if (ann.type === 'drawing') {
           const draw = ann as FreehandDrawingAnnotation;
           if (!draw.points || draw.points.length < 2) return null;
-          const smoothPath = buildSmoothStrokeSvgPath(draw.points, pageWidth, pageHeight);
+          const isStraightLine = draw.tool === 'line' && draw.points.length === 2;
+          const smoothPath = isStraightLine
+            ? `M ${(draw.points[0].x * pageWidth).toFixed(2)} ${(draw.points[0].y * pageHeight).toFixed(2)} L ${(draw.points[1].x * pageWidth).toFixed(2)} ${(draw.points[1].y * pageHeight).toFixed(2)}`
+            : buildSmoothStrokeSvgPath(draw.points, pageWidth, pageHeight);
           const strokeW = draw.strokeWidth || 2.5;
           const scaledW = Math.max(1, strokeW * (scale || 1));
+          const drawOpacity =
+            draw.opacity !== undefined
+              ? draw.opacity
+              : draw.tool === 'highlighter'
+              ? 0.38
+              : draw.tool === 'brush'
+              ? 0.85
+              : 1;
           const minX = Math.min(...draw.points.map((p) => p.x)) * pageWidth;
           const minY = Math.min(...draw.points.map((p) => p.y)) * pageHeight;
 
           return (
             <div key={draw.id} className="absolute inset-0 pointer-events-none">
-              <svg className="absolute inset-0 w-full h-full pointer-events-none">
-                {/* Invisible wider hit target so thin Apple Pencil strokes are easy to tap */}
+              <svg
+                className="absolute inset-0 w-full h-full pointer-events-none"
+                style={{
+                  mixBlendMode: draw.tool === 'highlighter' ? 'multiply' : undefined,
+                }}
+              >
+                {/* Invisible wider hit target so thin Apple Pencil strokes & lines are easy to tap and drag */}
                 <path
                   d={smoothPath}
                   fill="none"
@@ -2473,14 +2552,16 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                     e.stopPropagation();
                     onSelectAnnotation(draw.id);
                   }}
-                  className="pointer-events-auto cursor-pointer"
+                  onPointerDown={(e) => handlePointerDownDrawingDrag(e, draw)}
+                  className="pointer-events-auto cursor-move"
                 />
                 <path
                   d={smoothPath}
                   fill="none"
                   stroke={draw.color || '#0071E3'}
+                  strokeOpacity={drawOpacity}
                   strokeWidth={scaledW}
-                  strokeLinecap="round"
+                  strokeLinecap={draw.tool === 'highlighter' ? 'butt' : 'round'}
                   strokeLinejoin="round"
                   className={`pointer-events-none ${
                     isSelected ? 'filter drop-shadow-[0_0_4px_rgba(0,113,227,0.8)]' : ''

@@ -43,7 +43,10 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
   onDuplicate,
   onReorder,
 }) => {
-  const isBoxShape = shape.shapeType === 'rect' || shape.shapeType === 'circle';
+  const isBoxShape =
+    shape.shapeType === 'rect' ||
+    shape.shapeType === 'circle' ||
+    shape.shapeType === 'triangle';
   const isArrow = shape.shapeType === 'arrow';
 
   const [showStyleCard, setShowStyleCard] = useState(false);

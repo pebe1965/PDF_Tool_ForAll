@@ -10,6 +10,14 @@ export interface Motif {
   opacity?: number;
 }
 
+export type PaperPattern =
+  | 'none'
+  | 'lined-narrow'
+  | 'lined-wide'
+  | 'grid-small'
+  | 'grid-large'
+  | 'dotted';
+
 export interface PageDesign {
   start: string;
   end: string;
@@ -18,6 +26,10 @@ export interface PageDesign {
   intensity: number;
   motifs: Motif[];
   locked: boolean;
+  /** Papier-Lineatur (liniert, kariert, Punktraster) */
+  pattern?: PaperPattern;
+  /** true (Standard) = Linien werden mit ins PDF gespeichert/gedruckt; false = nur Schreibhilfe im Zeichenmodus */
+  patternPrint?: boolean;
 }
 
 // Earlier projects store a plain hex colour.
@@ -80,7 +92,81 @@ function paintMotif(ctx: CanvasRenderingContext2D, motif: Motif, size: number, b
   }
 }
 
-export function drawDesign(ctx: CanvasRenderingContext2D, design: PageDesign, w: number, h: number) {
+function drawPaperPattern(
+  ctx: CanvasRenderingContext2D,
+  pattern: PaperPattern,
+  w: number,
+  h: number
+) {
+  if (!pattern || pattern === 'none') return;
+  ctx.save();
+  // True A4 proportions: 210mm x 297mm -> px per mm
+  const pxPerMm = w / 210;
+  const lineWidth = Math.max(0.7, pxPerMm * 0.22);
+
+  if (pattern === 'lined-narrow' || pattern === 'lined-wide') {
+    const stepMm = pattern === 'lined-narrow' ? 7 : 10.5;
+    const step = stepMm * pxPerMm;
+    const topMargin = 22 * pxPerMm;
+    const bottomMargin = 16 * pxPerMm;
+    const sideMargin = 14 * pxPerMm;
+    ctx.strokeStyle = 'rgba(100, 149, 210, 0.36)';
+    ctx.lineWidth = lineWidth;
+    ctx.beginPath();
+    for (let y = topMargin; y <= h - bottomMargin; y += step) {
+      const py = Math.round(y) + 0.5;
+      ctx.moveTo(sideMargin, py);
+      ctx.lineTo(w - sideMargin, py);
+    }
+    ctx.stroke();
+    // Subtle red left margin line like classic writing paper
+    ctx.strokeStyle = 'rgba(220, 95, 110, 0.28)';
+    ctx.beginPath();
+    const marginX = Math.round(24 * pxPerMm) + 0.5;
+    ctx.moveTo(marginX, 0);
+    ctx.lineTo(marginX, h);
+    ctx.stroke();
+  } else if (pattern === 'grid-small' || pattern === 'grid-large') {
+    const stepMm = pattern === 'grid-small' ? 5 : 10;
+    const step = stepMm * pxPerMm;
+    const margin = 10 * pxPerMm;
+    ctx.strokeStyle = 'rgba(100, 149, 210, 0.30)';
+    ctx.lineWidth = lineWidth;
+    ctx.beginPath();
+    for (let x = margin; x <= w - margin + 0.5; x += step) {
+      const px = Math.round(x) + 0.5;
+      ctx.moveTo(px, margin);
+      ctx.lineTo(px, h - margin);
+    }
+    for (let y = margin; y <= h - margin + 0.5; y += step) {
+      const py = Math.round(y) + 0.5;
+      ctx.moveTo(margin, py);
+      ctx.lineTo(w - margin, py);
+    }
+    ctx.stroke();
+  } else if (pattern === 'dotted') {
+    const step = 6 * pxPerMm;
+    const margin = 12 * pxPerMm;
+    const radius = Math.max(0.8, pxPerMm * 0.32);
+    ctx.fillStyle = 'rgba(100, 130, 175, 0.42)';
+    for (let y = margin; y <= h - margin + 0.5; y += step) {
+      for (let x = margin; x <= w - margin + 0.5; x += step) {
+        ctx.beginPath();
+        ctx.arc(x, y, radius, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  ctx.restore();
+}
+
+export function drawDesign(
+  ctx: CanvasRenderingContext2D,
+  design: PageDesign,
+  w: number,
+  h: number,
+  options?: { forExport?: boolean; showGuidePattern?: boolean }
+) {
   ctx.save();
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, w, h);
@@ -99,6 +185,13 @@ export function drawDesign(ctx: CanvasRenderingContext2D, design: PageDesign, w:
     ctx.fillStyle = color(0);
   }
   ctx.fillRect(0, 0, w, h);
+  const shouldDrawPattern =
+    design.pattern &&
+    design.pattern !== 'none' &&
+    (design.patternPrint !== false || (!options?.forExport && options?.showGuidePattern));
+  if (shouldDrawPattern && design.pattern) {
+    drawPaperPattern(ctx, design.pattern, w, h);
+  }
   for (const motif of design.motifs) {
     const opacity = Math.max(0, Math.min(100, motif.opacity ?? 100)) / 100;
     const size = Math.min(w, h) * motif.size;
@@ -124,10 +217,17 @@ export function drawDesign(ctx: CanvasRenderingContext2D, design: PageDesign, w:
   ctx.restore();
 }
 
-export function designCanvas(design: PageDesign, width: number, height: number) {
+export function designCanvas(
+  design: PageDesign,
+  width: number,
+  height: number,
+  options?: { forExport?: boolean }
+) {
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width));
   canvas.height = Math.max(1, Math.round(height));
-  drawDesign(canvas.getContext('2d')!, design, canvas.width, canvas.height);
+  drawDesign(canvas.getContext('2d')!, design, canvas.width, canvas.height, {
+    forExport: options?.forExport ?? true,
+  });
   return canvas;
 }

@@ -281,6 +281,19 @@ async function renderShapeToPngBytes(
     if (effectiveStroke > 0) {
       ctx.stroke();
     }
+  } else if (ann.shapeType === 'triangle') {
+    ctx.beginPath();
+    ctx.moveTo(w / 2, pad + 1);
+    ctx.lineTo(w - pad - 1, h - pad - 1);
+    ctx.lineTo(pad + 1, h - pad - 1);
+    ctx.closePath();
+    if (isFilled) {
+      ctx.fillStyle = makeFillStyle();
+      ctx.fill();
+    }
+    if (effectiveStroke > 0) {
+      ctx.stroke();
+    }
   }
 
   const dataUrl = canvas.toDataURL('image/png');
@@ -687,7 +700,19 @@ export async function applyAnnotationsToPdf(
             x: (p.x - minX) * scale,
             y: (p.y - minY) * scale,
           }));
-          drawSmoothStrokeOnCanvas(ctx, localPts, ann.color || '#0071E3', thickness * scale);
+          const drawOpacity =
+            ann.opacity !== undefined
+              ? ann.opacity
+              : ann.tool === 'highlighter'
+              ? 0.38
+              : ann.tool === 'brush'
+              ? 0.85
+              : 1;
+          drawSmoothStrokeOnCanvas(ctx, localPts, ann.color || '#0071E3', thickness * scale, {
+            opacity: drawOpacity,
+            lineCap: ann.tool === 'highlighter' ? 'butt' : 'round',
+            straight: ann.tool === 'line' && ann.points.length === 2,
+          });
 
           const dataUrl = canvas.toDataURL('image/png');
           const pngBytes = await fetch(dataUrl).then((r) => r.arrayBuffer());

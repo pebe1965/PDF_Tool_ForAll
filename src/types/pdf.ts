@@ -90,7 +90,7 @@ export interface ShapeAnnotation {
   id: string;
   type: 'shape';
   pageNumber: number; // 1-indexed
-  shapeType: 'check' | 'cross' | 'rect' | 'circle' | 'arrow';
+  shapeType: 'check' | 'cross' | 'rect' | 'circle' | 'arrow' | 'triangle';
   x: number; // normalized 0..1
   y: number; // normalized 0..1
   width: number; // normalized 0..1
@@ -101,7 +101,7 @@ export interface ShapeAnnotation {
   fillColor?: string;
   /** Eckenradius für Rechteck (in px bei scale=1, 0..100) */
   borderRadius?: number;
-  /** Art der Füllung für Rechteck & Kreis */
+  /** Art der Füllung für Rechteck, Kreis & Dreieck */
   fillType?: 'solid' | 'gradient';
   /** Zweite Farbe für Farbverlauf */
   fillColorEnd?: string;
@@ -119,6 +119,8 @@ export interface ShapeAnnotation {
   arrowCurved?: boolean;
 }
 
+export type PenToolKind = 'pen' | 'highlighter' | 'brush' | 'line';
+
 export interface FreehandDrawingAnnotation {
   id: string;
   type: 'drawing';
@@ -126,6 +128,10 @@ export interface FreehandDrawingAnnotation {
   points: { x: number; y: number }[]; // normalized 0..1
   color: string;
   strokeWidth: number;
+  /** Stift-Art: 'pen' (Kugelschreiber), 'highlighter' (Marker), 'brush' (Pinsel/Füller), 'line' (gerade Linie) */
+  tool?: PenToolKind;
+  /** Deckkraft 0..1 (Standard 1, Marker ~0.38, Pinsel ~0.85) */
+  opacity?: number;
 }
 
 export interface TextArtAnnotation {

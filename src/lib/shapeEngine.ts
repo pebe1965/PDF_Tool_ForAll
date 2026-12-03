@@ -406,27 +406,31 @@ export function buildSmoothStrokeSvgPath(
 }
 
 /**
- * Draws a silky-smooth freehand stroke onto a 2D canvas context with round caps & joins.
+ * Draws a silky-smooth freehand stroke (or straight line) onto a 2D canvas context.
  */
 export function drawSmoothStrokeOnCanvas(
   ctx: CanvasRenderingContext2D,
   pts: { x: number; y: number }[],
   color: string,
-  strokeWidthPx: number
+  strokeWidthPx: number,
+  options?: { opacity?: number; lineCap?: CanvasLineCap; straight?: boolean }
 ) {
   if (!pts || pts.length === 0) return;
   ctx.save();
+  ctx.globalAlpha = options?.opacity !== undefined ? options.opacity : 1;
   ctx.strokeStyle = color || '#0071E3';
   ctx.lineWidth = Math.max(1, strokeWidthPx);
-  ctx.lineCap = 'round';
+  ctx.lineCap = options?.lineCap || 'round';
   ctx.lineJoin = 'round';
   ctx.beginPath();
   if (pts.length === 1) {
     ctx.moveTo(pts[0].x, pts[0].y);
     ctx.lineTo(pts[0].x + 0.1, pts[0].y);
-  } else if (pts.length === 2) {
+  } else if (pts.length === 2 || options?.straight) {
     ctx.moveTo(pts[0].x, pts[0].y);
-    ctx.lineTo(pts[1].x, pts[1].y);
+    for (let i = 1; i < pts.length; i++) {
+      ctx.lineTo(pts[i].x, pts[i].y);
+    }
   } else {
     ctx.moveTo(pts[0].x, pts[0].y);
     for (let i = 1; i < pts.length - 1; i++) {
