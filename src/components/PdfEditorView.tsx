@@ -3,9 +3,10 @@ import { buildSmoothStrokeSvgPath } from '../lib/shapeEngine';
 import {
   recognizeDrawnShape,
   isPointNearStroke,
+  eraseCircleFromStroke,
   type RecognizedShape,
 } from '../lib/shapeRecognition';
-import { SketchToolbar, type SketchSubTool } from './SketchToolbar';
+import { SketchToolbar, type SketchSubTool, type EraserMode } from './SketchToolbar';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import {
   Upload,
@@ -203,6 +204,10 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   const [freehandColor, setFreehandColor] = useState('#0071E3');
   const [freehandStrokeWidth, setFreehandStrokeWidth] = useState<number>(2.5);
   const [sketchSubTool, setSketchSubTool] = useState<SketchSubTool>('pen');
+  const [eraserMode, setEraserMode] = useState<EraserMode>('precision');
+  const [eraserRadius, setEraserRadius] = useState<number>(14);
+  const [eraserCursorPos, setEraserCursorPos] = useState<{ x: number; y: number } | null>(null);
+  const eraserUndoSavedRef = useRef<boolean>(false);
   const [snappedShapePreview, setSnappedShapePreview] = useState<RecognizedShape | null>(null);
   const snappedShapePreviewRef = useRef<RecognizedShape | null>(null);
   const holdTimerRef = useRef<number | null>(null);
@@ -953,20 +958,70 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     return added.length;
   };
 
+  const handleClearCurrentPage = () => {
+    setSelectedAnnId(null);
+    pushAnnotationsChange((prev) => prev.filter((a) => a.pageNumber !== currentPage));
+  };
+
   const eraseStrokesAt = (px: number, py: number) => {
-    const tol = Math.max(12, freehandStrokeWidth + 8);
-    const hitIds = annotations
-      .filter(
-        (a): a is FreehandDrawingAnnotation =>
-          a.type === 'drawing' &&
-          a.pageNumber === currentPage &&
-          isPointNearStroke(px, py, a.points, canvasDimensions.width, canvasDimensions.height, tol)
-      )
-      .map((a) => a.id);
-    if (hitIds.length > 0) {
-      const hitSet = new Set(hitIds);
-      pushAnnotationsChange((prev) => prev.filter((a) => !hitSet.has(a.id)));
-    }
+    setAnnotations((prev) => {
+      let changed = false;
+      const next: Annotation[] = [];
+
+      for (const ann of prev) {
+        if (ann.type !== 'drawing' || ann.pageNumber !== currentPage) {
+          next.push(ann);
+          continue;
+        }
+        if (eraserMode === 'stroke') {
+          const hit = isPointNearStroke(
+            px,
+            py,
+            ann.points,
+            canvasDimensions.width,
+            canvasDimensions.height,
+            Math.max(10, (ann.strokeWidth || 2.5) * (scale || 1) + 6)
+          );
+          if (hit) {
+            changed = true;
+            continue;
+          }
+          next.push(ann);
+        } else {
+          const radiusPx = Math.max(4, eraserRadius * (scale || 1));
+          const pieces = eraseCircleFromStroke(
+            px,
+            py,
+            ann.points,
+            canvasDimensions.width,
+            canvasDimensions.height,
+            radiusPx
+          );
+          if (pieces === null) {
+            next.push(ann);
+          } else {
+            changed = true;
+            pieces.forEach((pts, idx) => {
+              next.push({
+                ...ann,
+                id:
+                  idx === 0
+                    ? ann.id
+                    : `draw_${Date.now()}_${Math.random().toString(36).slice(2, 6)}_${idx}`,
+                points: pts,
+              });
+            });
+          }
+        }
+      }
+
+      if (changed && !eraserUndoSavedRef.current) {
+        eraserUndoSavedRef.current = true;
+        setUndoStack((u) => [...u.slice(-29), prev]);
+        setRedoStack([]);
+      }
+      return changed ? next : prev;
+    });
   };
 
   const clearHoldTimer = () => {
@@ -1020,7 +1075,9 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     const py = e.clientY - rect.top;
 
     if (sketchSubTool === 'eraser') {
+      eraserUndoSavedRef.current = false;
       setIsDrawingStroke(true);
+      setEraserCursorPos({ x: px, y: py });
       eraseStrokesAt(px, py);
       return;
     }
@@ -1049,6 +1106,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     const py = e.clientY - rect.top;
 
     if (sketchSubTool === 'eraser') {
+      setEraserCursorPos({ x: px, y: py });
       eraseStrokesAt(px, py);
       return;
     }
@@ -1132,6 +1190,8 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     setIsDrawingStroke(false);
 
     if (sketchSubTool === 'eraser') {
+      setEraserCursorPos(null);
+      eraserUndoSavedRef.current = false;
       return;
     }
 
@@ -2123,6 +2183,10 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
               onChangeColor={setFreehandColor}
               strokeWidth={freehandStrokeWidth}
               onChangeStrokeWidth={setFreehandStrokeWidth}
+              eraserMode={eraserMode}
+              onChangeEraserMode={setEraserMode}
+              eraserRadius={eraserRadius}
+              onChangeEraserRadius={setEraserRadius}
               pencilOnlyMode={pencilOnlyMode}
               onTogglePencilOnly={() => {
                 const next = !pencilOnlyMode;
@@ -2132,6 +2196,8 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
               paperPattern={asDesign(pageBackgrounds[currentPage] || '#FFFFFF').pattern || 'none'}
               patternPrint={asDesign(pageBackgrounds[currentPage] || '#FFFFFF').patternPrint !== false}
               onChangePaperPattern={handleChangePaperPattern}
+              hasPageItems={annotations.some((a) => a.pageNumber === currentPage)}
+              onClearPage={handleClearCurrentPage}
               canUndo={undoStack.length > 0}
               canRedo={redoStack.length > 0}
               onUndo={handleUndo}
@@ -3170,7 +3236,19 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                         WebkitUserSelect: 'none',
                         WebkitTouchCallout: 'none',
                       }}
-                    />
+                    >
+                      {sketchSubTool === 'eraser' && eraserCursorPos && (
+                        <div
+                          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-rose-500 bg-rose-400/20"
+                          style={{
+                            left: `${eraserCursorPos.x}px`,
+                            top: `${eraserCursorPos.y}px`,
+                            width: `${Math.max(10, (eraserMode === 'precision' ? eraserRadius : 12) * 2 * (scale || 1))}px`,
+                            height: `${Math.max(10, (eraserMode === 'precision' ? eraserRadius : 12) * 2 * (scale || 1))}px`,
+                          }}
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
               </div>

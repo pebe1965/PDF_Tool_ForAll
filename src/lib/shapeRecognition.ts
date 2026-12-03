@@ -221,3 +221,59 @@ export function isPointNearStroke(
   }
   return false;
 }
+
+/**
+ * Precision eraser: removes only the parts of a stroke within `radiusPx` of `(px, py)`
+ * and splits the remaining stroke into clean sub-strokes (returns null if unchanged).
+ */
+export function eraseCircleFromStroke(
+  px: number,
+  py: number,
+  normPoints: Pt[],
+  pageWidth: number,
+  pageHeight: number,
+  radiusPx: number
+): Pt[][] | null {
+  if (!normPoints || normPoints.length < 2 || pageWidth <= 0 || pageHeight <= 0) return null;
+  if (!isPointNearStroke(px, py, normPoints, pageWidth, pageHeight, radiusPx)) {
+    return null;
+  }
+
+  // Densify segments longer than ~3px so straight lines and fast strokes erase cleanly
+  const dense: Pt[] = [];
+  const stepPx = 3;
+  for (let i = 0; i < normPoints.length - 1; i++) {
+    const a = { x: normPoints[i].x * pageWidth, y: normPoints[i].y * pageHeight };
+    const b = { x: normPoints[i + 1].x * pageWidth, y: normPoints[i + 1].y * pageHeight };
+    const dist = Math.hypot(b.x - a.x, b.y - a.y);
+    const steps = Math.max(1, Math.ceil(dist / stepPx));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      dense.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    }
+  }
+  const lastRaw = normPoints[normPoints.length - 1];
+  dense.push({ x: lastRaw.x * pageWidth, y: lastRaw.y * pageHeight });
+
+  const rSq = radiusPx * radiusPx;
+  const pieces: Pt[][] = [];
+  let current: Pt[] = [];
+
+  for (const pt of dense) {
+    const dx = pt.x - px;
+    const dy = pt.y - py;
+    if (dx * dx + dy * dy <= rSq) {
+      if (current.length >= 2) {
+        pieces.push(current.map((p) => ({ x: p.x / pageWidth, y: p.y / pageHeight })));
+      }
+      current = [];
+    } else {
+      current.push(pt);
+    }
+  }
+  if (current.length >= 2) {
+    pieces.push(current.map((p) => ({ x: p.x / pageWidth, y: p.y / pageHeight })));
+  }
+
+  return pieces;
+}
