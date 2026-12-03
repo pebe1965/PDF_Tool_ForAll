@@ -3011,7 +3011,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
               <div
                 ref={viewportScrollRef}
                 onWheel={handleViewportWheel}
-                className={`flex-1 overflow-auto flex items-start justify-center select-none ${
+                className={`flex-1 overflow-auto flex items-start justify-center select-none overscroll-none ${
                   isSketchMode ? 'p-3 sm:p-4' : 'p-8'
                 }`}
                 onClick={() => setSelectedAnnId(null)}
@@ -3027,7 +3027,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                     activeTool !== 'select' && !(isSketchMode && sketchSubTool === 'select')
                       ? 'cursor-crosshair'
                       : 'cursor-default'
-                  }`}
+                  } ${isSketchMode ? 'touch-none' : ''}`}
                   style={{
                     width: canvasDimensions.width || 'auto',
                     height: canvasDimensions.height || 'auto',

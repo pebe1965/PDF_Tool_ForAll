@@ -1150,7 +1150,7 @@ const ImageAnnotationItem: React.FC<{
         onSelect();
       }}
       onPointerDown={onStartDrag}
-      className={`pointer-events-auto group cursor-move select-none ${
+      className={`pointer-events-auto group cursor-move select-none touch-none ${
         isSelected
           ? 'ring-2 ring-[#0071E3] ring-offset-2 rounded-xl shadow-2xl bg-blue-50/20'
           : 'hover:ring-1 hover:ring-blue-300 rounded-xl hover:bg-black/5'
@@ -1402,6 +1402,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       | TextArtAnnotation
   ) => {
     e.stopPropagation();
+    e.preventDefault();
     onSelectAnnotation(ann.id);
     setDraggingId(ann.id);
     const textSizes = new Map(Array.from(containerRef.current!.querySelectorAll<HTMLElement>('[data-text-box]'),
@@ -1424,12 +1425,17 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       width: box.width, height: box.height,
       targets: alignmentTargets(boxes.filter(item => item !== box)),
     });
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
   };
 
   // Start resizing text box
   const handlePointerDownTextResize = (e: React.PointerEvent, ann: TextAnnotation) => {
     e.stopPropagation();
+    e.preventDefault();
     onSelectAnnotation(ann.id);
     setResizingTextId(ann.id);
     setResizeTextStartPos({
@@ -1437,7 +1443,11 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       y: e.clientY,
       initialW: ann.width || 0.3,
     });
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
   };
 
   // Drag a freehand drawing or recognized straight line by shifting all its points
@@ -1446,12 +1456,16 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     draw: FreehandDrawingAnnotation
   ) => {
     e.stopPropagation();
+    e.preventDefault();
     onSelectAnnotation(draw.id);
     const startX = e.clientX;
     const startY = e.clientY;
     const initialPoints = draw.points.map((p) => ({ ...p }));
+    const pointerId = e.pointerId;
 
     const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
+      ev.preventDefault();
       const dx = (ev.clientX - startX) / Math.max(1, pageWidth);
       const dy = (ev.clientY - startY) / Math.max(1, pageHeight);
       onUpdateAnnotation({
@@ -1463,13 +1477,16 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       });
     };
 
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
     };
 
-    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointermove', onMove, { passive: false });
     window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   // Drag an individual control point on an arrow shape (supports rotated arrows)
@@ -1525,6 +1542,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     resizeType: 'corner' | 'right' | 'bottom' = 'corner'
   ) => {
     e.stopPropagation();
+    e.preventDefault();
     onSelectAnnotation(ann.id);
     setResizingBoxId(ann.id);
     setResizeBoxStartPos({
@@ -1534,7 +1552,11 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       initialH: ann.height,
       type: resizeType,
     });
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
   };
 
   // Start resizing image
@@ -1544,6 +1566,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     resizeType: 'corner' | 'right' | 'bottom'
   ) => {
     e.stopPropagation();
+    e.preventDefault();
     onSelectAnnotation(ann.id);
     setResizingImage({
       id: ann.id,
@@ -1555,7 +1578,11 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       aspectRatio: ann.aspectRatio || ann.width / ann.height,
       lockAspectRatio: ann.lockAspectRatio !== false,
     });
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
   };
 
   // Move handler for drag and all types of resize
@@ -1787,7 +1814,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
           return (
             <div key={ann.id} onPointerDown={e => handlePointerDownDrag(e, ann)}
               onClick={e => { e.stopPropagation(); onSelectAnnotation(ann.id); }}
-              className={`absolute pointer-events-auto cursor-move border border-slate-500 bg-white text-slate-600 ${isSelected ? 'ring-2 ring-blue-500' : ''}`}
+              className={`absolute pointer-events-auto cursor-move touch-none border border-slate-500 bg-white text-slate-600 ${isSelected ? 'ring-2 ring-blue-500' : ''}`}
               style={{ left: ann.x * pageWidth, top: ann.y * pageHeight, width: ann.width * pageWidth, height: ann.height * pageHeight }}>
               <span className="block truncate px-1 text-xs">{ann.name || 'Formularfeld'}</span>
               {isSelected && <>
@@ -1856,7 +1883,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 onSelectAnnotation(hl.id);
               }}
               onPointerDown={(e) => handlePointerDownDrag(e, hl)}
-              className={`pointer-events-auto cursor-move rounded-sm ${
+              className={`pointer-events-auto cursor-move touch-none rounded-sm ${
                 isSelected ? 'ring-2 ring-[#0071E3] ring-offset-1' : 'hover:ring-1 hover:ring-amber-500'
               }`}
             >
@@ -1970,7 +1997,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 onSelectAnnotation(red.id);
               }}
               onPointerDown={(e) => handlePointerDownDrag(e, red)}
-              className={`pointer-events-auto cursor-move flex items-center justify-center ${
+              className={`pointer-events-auto cursor-move touch-none flex items-center justify-center ${
                 isSelected
                   ? 'ring-2 ring-red-500 ring-offset-1'
                   : 'border border-red-500/60 hover:ring-1 hover:ring-red-400'
@@ -2165,7 +2192,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 onSelectAnnotation(sh.id);
               }}
               onPointerDown={(e) => handlePointerDownDrag(e, sh)}
-              className={`pointer-events-auto cursor-move ${
+              className={`pointer-events-auto cursor-move touch-none ${
                 isSelected ? 'ring-2 ring-[#0071E3] ring-offset-2' : 'hover:ring-1 hover:ring-blue-300'
               }`}
             >
@@ -2378,7 +2405,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 if (onEditTextArt) onEditTextArt(art);
               }}
               onPointerDown={(e) => handlePointerDownDrag(e, art)}
-              className={`pointer-events-auto cursor-move ${
+              className={`pointer-events-auto cursor-move touch-none ${
                 isSelected ? 'ring-2 ring-[#0071E3] ring-offset-2 rounded-xl' : 'hover:ring-1 hover:ring-blue-300 rounded'
               }`}
             >
@@ -2553,7 +2580,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                     onSelectAnnotation(draw.id);
                   }}
                   onPointerDown={(e) => handlePointerDownDrawingDrag(e, draw)}
-                  className="pointer-events-auto cursor-move"
+                  className="pointer-events-auto cursor-move touch-none"
+                  style={{ touchAction: 'none' }}
                 />
                 <path
                   d={smoothPath}
@@ -2660,7 +2688,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 onSelectAnnotation(sigAnn.id);
               }}
               onPointerDown={(e) => handlePointerDownDrag(e, sigAnn)}
-              className={`pointer-events-auto group cursor-move select-none p-1 ${
+              className={`pointer-events-auto group cursor-move select-none touch-none p-1 ${
                 isSelected
                   ? 'border-2 border-[#0071E3] rounded-lg shadow-lg bg-blue-50/10'
                   : 'hover:border hover:border-blue-300'
