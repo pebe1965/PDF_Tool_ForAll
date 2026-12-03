@@ -375,3 +375,68 @@ export function drawArrowOnCanvas(
   }
   ctx.restore();
 }
+
+/**
+ * Builds a silky-smooth SVG path for freehand strokes using quadratic midpoint interpolation.
+ */
+export function buildSmoothStrokeSvgPath(
+  points: { x: number; y: number }[],
+  w: number,
+  h: number
+): string {
+  if (!points || points.length === 0) return '';
+  if (points.length === 1) {
+    const x = points[0].x * w;
+    const y = points[0].y * h;
+    return `M ${x.toFixed(2)} ${y.toFixed(2)} L ${(x + 0.1).toFixed(2)} ${y.toFixed(2)}`;
+  }
+  const pts = points.map((p) => ({ x: p.x * w, y: p.y * h }));
+  if (pts.length === 2) {
+    return `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)} L ${pts[1].x.toFixed(2)} ${pts[1].y.toFixed(2)}`;
+  }
+  let d = `M ${pts[0].x.toFixed(2)} ${pts[0].y.toFixed(2)}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const midX = (pts[i].x + pts[i + 1].x) / 2;
+    const midY = (pts[i].y + pts[i + 1].y) / 2;
+    d += ` Q ${pts[i].x.toFixed(2)} ${pts[i].y.toFixed(2)}, ${midX.toFixed(2)} ${midY.toFixed(2)}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${last.x.toFixed(2)} ${last.y.toFixed(2)}`;
+  return d;
+}
+
+/**
+ * Draws a silky-smooth freehand stroke onto a 2D canvas context with round caps & joins.
+ */
+export function drawSmoothStrokeOnCanvas(
+  ctx: CanvasRenderingContext2D,
+  pts: { x: number; y: number }[],
+  color: string,
+  strokeWidthPx: number
+) {
+  if (!pts || pts.length === 0) return;
+  ctx.save();
+  ctx.strokeStyle = color || '#0071E3';
+  ctx.lineWidth = Math.max(1, strokeWidthPx);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  if (pts.length === 1) {
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[0].x + 0.1, pts[0].y);
+  } else if (pts.length === 2) {
+    ctx.moveTo(pts[0].x, pts[0].y);
+    ctx.lineTo(pts[1].x, pts[1].y);
+  } else {
+    ctx.moveTo(pts[0].x, pts[0].y);
+    for (let i = 1; i < pts.length - 1; i++) {
+      const midX = (pts[i].x + pts[i + 1].x) / 2;
+      const midY = (pts[i].y + pts[i + 1].y) / 2;
+      ctx.quadraticCurveTo(pts[i].x, pts[i].y, midX, midY);
+    }
+    const last = pts[pts.length - 1];
+    ctx.lineTo(last.x, last.y);
+  }
+  ctx.stroke();
+  ctx.restore();
+}

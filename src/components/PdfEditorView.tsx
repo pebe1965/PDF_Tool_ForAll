@@ -1,4 +1,5 @@
 import { asDesign, drawDesign, type PageBackground, type PageBackgrounds } from '../lib/pageDesign';
+import { buildSmoothStrokeSvgPath } from '../lib/shapeEngine';
 import React, { useState, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import {
   Upload,
@@ -189,10 +190,15 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   // Saved draft from IndexedDB
   const [savedDraft, setSavedDraft] = useState<SavedWorkspaceDraft | null>(null);
 
-  // Freehand drawing state
+  // Freehand drawing state (Apple Pencil & Touch optimized)
   const [isDrawingStroke, setIsDrawingStroke] = useState(false);
   const [currentStrokePoints, setCurrentStrokePoints] = useState<{ x: number; y: number }[]>([]);
   const [freehandColor, setFreehandColor] = useState('#0071E3');
+  const [freehandStrokeWidth, setFreehandStrokeWidth] = useState<number>(2.5);
+  const [pencilOnlyMode, setPencilOnlyMode] = useState<boolean>(
+    () => localStorage.getItem('pdf_tool_pencil_only') === 'on'
+  );
+  const activeStrokePointerIdRef = useRef<number | null>(null);
 
   // Page Scroll & Wheel Navigation
   const viewportScrollRef = useRef<HTMLDivElement>(null);
@@ -850,46 +856,95 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     return added.length;
   };
 
-  // Freehand drawing pointer handlers on page container
+  // Freehand drawing pointer handlers on page container (Apple Pencil + palm rejection)
   const handlePagePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (activeTool !== 'draw-freehand' || !pageContainerRef.current || canvasDimensions.width <= 0) {
       return;
     }
+    // Palm rejection: when "Nur Apple Pencil" is active, ignore finger/palm touches so scrolling/zooming still works
+    if (pencilOnlyMode && e.pointerType === 'touch') {
+      return;
+    }
+    // Only primary mouse button for mouse input
+    if (e.pointerType === 'mouse' && e.button !== 0) {
+      return;
+    }
     e.preventDefault();
+    activeStrokePointerIdRef.current = e.pointerId;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore if capture unsupported */
+    }
     const rect = pageContainerRef.current.getBoundingClientRect();
     const pt = {
       x: Math.max(0, Math.min(1, (e.clientX - rect.left) / canvasDimensions.width)),
       y: Math.max(0, Math.min(1, (e.clientY - rect.top) / canvasDimensions.height)),
     };
+    setSelectedAnnId(null);
     setIsDrawingStroke(true);
     setCurrentStrokePoints([pt]);
   };
 
   const handlePagePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDrawingStroke || activeTool !== 'draw-freehand' || !pageContainerRef.current) return;
+    if (activeStrokePointerIdRef.current !== null && e.pointerId !== activeStrokePointerIdRef.current) {
+      return;
+    }
     e.preventDefault();
     const rect = pageContainerRef.current.getBoundingClientRect();
-    const pt = {
-      x: Math.max(0, Math.min(1, (e.clientX - rect.left) / canvasDimensions.width)),
-      y: Math.max(0, Math.min(1, (e.clientY - rect.top) / canvasDimensions.height)),
-    };
-    setCurrentStrokePoints((prev) => [...prev, pt]);
+    const nativeEv = e.nativeEvent as PointerEvent;
+    const rawEvents =
+      typeof nativeEv.getCoalescedEvents === 'function'
+        ? nativeEv.getCoalescedEvents()
+        : [nativeEv];
+    const samples = rawEvents.length > 0 ? rawEvents : [nativeEv];
+    const newPts = samples.map((ev) => ({
+      x: Math.max(0, Math.min(1, (ev.clientX - rect.left) / canvasDimensions.width)),
+      y: Math.max(0, Math.min(1, (ev.clientY - rect.top) / canvasDimensions.height)),
+    }));
+    setCurrentStrokePoints((prev) => {
+      const next = [...prev];
+      for (const pt of newPts) {
+        const last = next[next.length - 1];
+        if (!last) {
+          next.push(pt);
+        } else {
+          const dx = pt.x - last.x;
+          const dy = pt.y - last.y;
+          if (dx * dx + dy * dy > 0.0000015) {
+            next.push(pt);
+          }
+        }
+      }
+      return next;
+    });
   };
 
-  const handlePagePointerUp = () => {
+  const handlePagePointerUp = (e?: React.PointerEvent<HTMLDivElement>) => {
     if (!isDrawingStroke || activeTool !== 'draw-freehand') return;
+    if (e && activeStrokePointerIdRef.current !== null && e.pointerId !== activeStrokePointerIdRef.current) {
+      return;
+    }
+    if (e) {
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        /* ignore */
+      }
+    }
+    activeStrokePointerIdRef.current = null;
     setIsDrawingStroke(false);
     if (currentStrokePoints.length > 1) {
       const newDrawing: FreehandDrawingAnnotation = {
-        id: `draw_${Date.now()}`,
+        id: `draw_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
         type: 'drawing',
         pageNumber: currentPage,
         points: currentStrokePoints,
         color: freehandColor,
-        strokeWidth: 2.5,
+        strokeWidth: freehandStrokeWidth,
       };
       pushAnnotationsChange((prev) => [...prev, newDrawing]);
-      setSelectedAnnId(newDrawing.id);
     }
     setCurrentStrokePoints([]);
   };
@@ -2258,19 +2313,69 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                     </button>
 
                     {activeTool === 'draw-freehand' && (
-                      <div className="flex items-center gap-1.5 bg-white border border-[#E2E4EA] px-2 h-8 rounded-xl">
-                        {['#0071E3', '#E02020', '#107C41', '#000000'].map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            onClick={() => setFreehandColor(c)}
-                            style={{ backgroundColor: c }}
-                            className={`w-4 h-4 rounded-full border border-white shadow-xs transition cursor-pointer ${
-                              freehandColor === c ? 'scale-115 ring-2 ring-[#0071E3]' : 'opacity-75 hover:opacity-100'
-                            }`}
-                            title="Stiftfarbe wählen"
+                      <div className="flex flex-wrap items-center gap-2 bg-white border border-[#E2E4EA] px-2.5 py-1 rounded-xl">
+                        <div className="flex items-center gap-1.5">
+                          {['#000000', '#0071E3', '#E02020', '#107C41', '#D97706', '#7C3AED'].map((c) => (
+                            <button
+                              key={c}
+                              type="button"
+                              onClick={() => setFreehandColor(c)}
+                              style={{ backgroundColor: c }}
+                              className={`w-4 h-4 rounded-full border border-white shadow-xs transition cursor-pointer ${
+                                freehandColor.toLowerCase() === c.toLowerCase()
+                                  ? 'scale-115 ring-2 ring-[#0071E3]'
+                                  : 'opacity-80 hover:opacity-100'
+                              }`}
+                              title={`Stiftfarbe ${c}`}
+                            />
+                          ))}
+                          <input
+                            type="color"
+                            value={freehandColor}
+                            onChange={(e) => setFreehandColor(e.target.value)}
+                            className="w-5 h-5 rounded cursor-pointer border border-gray-200"
+                            title="Beliebige Stiftfarbe wählen"
                           />
-                        ))}
+                        </div>
+
+                        <div className="w-[1px] h-4 bg-gray-200" />
+
+                        <label className="flex items-center gap-1.5 text-[11px] font-semibold text-gray-700 select-none">
+                          <span>Stärke</span>
+                          <input
+                            type="range"
+                            min={1}
+                            max={20}
+                            step={0.5}
+                            value={freehandStrokeWidth}
+                            onChange={(e) => setFreehandStrokeWidth(parseFloat(e.target.value))}
+                            className="w-16 accent-[#0071E3] cursor-pointer"
+                            title="Strichstärke stufenlos einstellen"
+                          />
+                          <span className="font-mono text-[10px] w-7 text-right">
+                            {freehandStrokeWidth}px
+                          </span>
+                        </label>
+
+                        <div className="w-[1px] h-4 bg-gray-200" />
+
+                        <button
+                          type="button"
+                          aria-pressed={pencilOnlyMode}
+                          onClick={() => {
+                            const next = !pencilOnlyMode;
+                            setPencilOnlyMode(next);
+                            localStorage.setItem('pdf_tool_pencil_only', next ? 'on' : 'off');
+                          }}
+                          className={`px-2 py-0.5 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
+                            pencilOnlyMode
+                              ? 'bg-blue-50 text-[#0071E3] border-blue-300'
+                              : 'bg-gray-50 text-gray-600 border-gray-200 hover:bg-gray-100'
+                          }`}
+                          title="Handballen-Schutz fürs iPad: Nur Apple Pencil zeichnet, Finger & Handballen scrollen die Seite"
+                        >
+                          Nur Pencil: {pencilOnlyMode ? 'An' : 'Aus'}
+                        </button>
                       </div>
                     )}
 
@@ -2552,20 +2657,26 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 {activeTool === 'add-redaction' &&
                   'Klicke auf den sensiblen Bereich. Danach kannst du die Methode wählen (Balken, Verpixeln, Weichzeichnen, Milchglas) – beim Speichern wird alles unlesbar eingebrannt.'}
                 {activeTool === 'draw-freehand' &&
-                  'Halte die Maustaste (oder den Apple Pencil) gedrückt, um frei auf der Seite zu zeichnen.'}
+                  (pencilOnlyMode
+                    ? 'Apple-Pencil-Modus aktiv: Zeichne mit dem Stift, während Finger & Handballen die Seite scrollen.'
+                    : 'Zeichne frei auf der Seite mit Maus, Finger oder Apple Pencil.')}
               </span>
               {activeTool === 'draw-freehand' && (
-                <div className="flex items-center gap-1 bg-black/20 px-2 py-0.5 rounded-lg">
-                  {['#0071E3', '#E02020', '#107C41', '#000000'].map((c) => (
-                    <button
-                      key={c}
-                      onClick={() => setFreehandColor(c)}
-                      style={{ backgroundColor: c }}
-                      className={`w-3.5 h-3.5 rounded-full border border-white ${
-                        freehandColor === c ? 'scale-125 ring-2 ring-white' : ''
-                      }`}
-                    />
-                  ))}
+                <div className="flex items-center gap-2 bg-black/20 px-2.5 py-0.5 rounded-lg">
+                  <div className="flex items-center gap-1">
+                    {['#000000', '#0071E3', '#E02020', '#107C41', '#D97706'].map((c) => (
+                      <button
+                        key={c}
+                        type="button"
+                        onClick={() => setFreehandColor(c)}
+                        style={{ backgroundColor: c }}
+                        className={`w-3.5 h-3.5 rounded-full border border-white cursor-pointer ${
+                          freehandColor.toLowerCase() === c.toLowerCase() ? 'scale-125 ring-2 ring-white' : ''
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <span className="font-mono text-[11px]">{freehandStrokeWidth}px</span>
                 </div>
               )}
               <button
@@ -2719,10 +2830,13 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                   onPointerDown={handlePagePointerDown}
                   onPointerMove={handlePagePointerMove}
                   onPointerUp={handlePagePointerUp}
+                  onPointerCancel={handlePagePointerUp}
                   onDragOver={handleDragOver}
                   onDrop={handleViewportDrop}
                   className={`relative shadow-2xl rounded-sm transition-colors ${
                     activeTool !== 'select' ? 'cursor-crosshair' : 'cursor-default'
+                  } ${
+                    activeTool === 'draw-freehand' && !pencilOnlyMode ? 'touch-none' : ''
                   }`}
                   style={{
                     width: canvasDimensions.width || 'auto',
@@ -2740,16 +2854,18 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                     }}
                   />
 
-                  {/* Live Freehand Stroke Preview */}
+                  {/* Live Smooth Freehand Stroke Preview */}
                   {isDrawingStroke && currentStrokePoints.length > 1 && (
-                    <svg className="absolute inset-0 w-full h-full pointer-events-none z-30">
-                      <polyline
-                        points={currentStrokePoints
-                          .map((p) => `${p.x * canvasDimensions.width},${p.y * canvasDimensions.height}`)
-                          .join(' ')}
+                    <svg className="absolute inset-0 w-full h-full pointer-events-none z-40">
+                      <path
+                        d={buildSmoothStrokeSvgPath(
+                          currentStrokePoints,
+                          canvasDimensions.width,
+                          canvasDimensions.height
+                        )}
                         fill="none"
                         stroke={freehandColor}
-                        strokeWidth={2.5}
+                        strokeWidth={Math.max(1, freehandStrokeWidth * (scale || 1))}
                         strokeLinecap="round"
                         strokeLinejoin="round"
                       />

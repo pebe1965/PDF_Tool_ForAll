@@ -38,6 +38,7 @@ import {
   traceRoundedRect,
   getArrowPoints,
   drawArrowOnCanvas,
+  drawSmoothStrokeOnCanvas,
 } from './shapeEngine';
 
 // Helper to convert hex color (#0071E3) to pdf-lib rgb(r, g, b)
@@ -664,18 +665,39 @@ export async function applyAnnotationsToPdf(
     } else if (ann.type === 'drawing') {
       try {
         if (ann.points && ann.points.length > 1) {
-          const strokeColor = hexToRgb(ann.color || '#0071E3');
           const thickness = ann.strokeWidth || 2.5;
-          for (let i = 0; i < ann.points.length - 1; i++) {
-            const p1 = ann.points[i];
-            const p2 = ann.points[i + 1];
-            page.drawLine({
-              start: { x: p1.x * pageWidth, y: pageHeight - p1.y * pageHeight },
-              end: { x: p2.x * pageWidth, y: pageHeight - p2.y * pageHeight },
-              thickness,
-              color: strokeColor,
-            });
-          }
+          const padPt = Math.max(8, thickness * 1.6);
+          const ptsPt = ann.points.map((p) => ({
+            x: p.x * pageWidth,
+            y: p.y * pageHeight,
+          }));
+          const minX = Math.max(0, Math.min(...ptsPt.map((p) => p.x)) - padPt);
+          const maxX = Math.min(pageWidth, Math.max(...ptsPt.map((p) => p.x)) + padPt);
+          const minY = Math.max(0, Math.min(...ptsPt.map((p) => p.y)) - padPt);
+          const maxY = Math.min(pageHeight, Math.max(...ptsPt.map((p) => p.y)) + padPt);
+          const boxW = Math.max(4, maxX - minX);
+          const boxH = Math.max(4, maxY - minY);
+
+          const scale = 3;
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(16, Math.round(boxW * scale));
+          canvas.height = Math.max(16, Math.round(boxH * scale));
+          const ctx = canvas.getContext('2d')!;
+          const localPts = ptsPt.map((p) => ({
+            x: (p.x - minX) * scale,
+            y: (p.y - minY) * scale,
+          }));
+          drawSmoothStrokeOnCanvas(ctx, localPts, ann.color || '#0071E3', thickness * scale);
+
+          const dataUrl = canvas.toDataURL('image/png');
+          const pngBytes = await fetch(dataUrl).then((r) => r.arrayBuffer());
+          const embeddedStroke = await pdfDoc.embedPng(pngBytes);
+          page.drawImage(embeddedStroke, {
+            x: minX,
+            y: pageHeight - maxY,
+            width: boxW,
+            height: boxH,
+          });
         }
       } catch (err) {
         console.error('Fehler beim Freihand-Zeichnen:', err);

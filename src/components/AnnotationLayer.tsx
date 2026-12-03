@@ -8,6 +8,7 @@ import {
   getFillBarCss,
   getArrowPoints,
   buildArrowSvgPaths,
+  buildSmoothStrokeSvgPath,
 } from '../lib/shapeEngine';
 import React, { useRef, useState, useEffect } from 'react';
 import {
@@ -2451,27 +2452,37 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
         if (ann.type === 'drawing') {
           const draw = ann as FreehandDrawingAnnotation;
           if (!draw.points || draw.points.length < 2) return null;
-          const pointsStr = draw.points
-            .map((p) => `${p.x * pageWidth},${p.y * pageHeight}`)
-            .join(' ');
+          const smoothPath = buildSmoothStrokeSvgPath(draw.points, pageWidth, pageHeight);
+          const strokeW = draw.strokeWidth || 2.5;
+          const scaledW = Math.max(1, strokeW * (scale || 1));
           const minX = Math.min(...draw.points.map((p) => p.x)) * pageWidth;
           const minY = Math.min(...draw.points.map((p) => p.y)) * pageHeight;
 
           return (
             <div key={draw.id} className="absolute inset-0 pointer-events-none">
               <svg className="absolute inset-0 w-full h-full pointer-events-none">
-                <polyline
-                  points={pointsStr}
+                {/* Invisible wider hit target so thin Apple Pencil strokes are easy to tap */}
+                <path
+                  d={smoothPath}
                   fill="none"
-                  stroke={draw.color || '#0071E3'}
-                  strokeWidth={draw.strokeWidth || 2.5}
+                  stroke="transparent"
+                  strokeWidth={Math.max(14, scaledW + 10)}
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   onClick={(e) => {
                     e.stopPropagation();
                     onSelectAnnotation(draw.id);
                   }}
-                  className={`pointer-events-auto cursor-pointer ${
+                  className="pointer-events-auto cursor-pointer"
+                />
+                <path
+                  d={smoothPath}
+                  fill="none"
+                  stroke={draw.color || '#0071E3'}
+                  strokeWidth={scaledW}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  className={`pointer-events-none ${
                     isSelected ? 'filter drop-shadow-[0_0_4px_rgba(0,113,227,0.8)]' : ''
                   }`}
                 />
@@ -2479,14 +2490,38 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               {isSelected && (
                 <div
                   style={{
-                    left: `${Math.max(8, Math.min(pageWidth - 140, minX))}px`,
-                    top: `${Math.max(8, minY - 38)}px`,
+                    left: `${Math.max(8, Math.min(pageWidth - 260, minX))}px`,
+                    top: `${Math.max(8, minY - 40)}px`,
                   }}
                   onPointerDown={(e) => e.stopPropagation()}
                   onClick={(e) => e.stopPropagation()}
-                  className="absolute pointer-events-auto flex items-center gap-1 bg-[#1D1D1F] text-white px-2 py-1 rounded-xl shadow-xl text-xs z-50 whitespace-nowrap"
+                  className="absolute pointer-events-auto flex items-center gap-1.5 bg-[#1D1D1F] text-white px-2.5 py-1 rounded-xl shadow-xl text-xs z-50 whitespace-nowrap"
                 >
-                  <span className="text-[11px] font-semibold text-gray-300 px-1">Zeichnung</span>
+                  <input
+                    type="color"
+                    value={draw.color || '#0071E3'}
+                    onChange={(e) => onUpdateAnnotation({ ...draw, color: e.target.value })}
+                    className="w-5 h-5 rounded cursor-pointer border border-white/40 bg-transparent"
+                    title="Linienfarbe ändern"
+                  />
+                  <label className="flex items-center gap-1 text-[11px] text-gray-300 select-none">
+                    <span>Stärke</span>
+                    <input
+                      type="range"
+                      min={1}
+                      max={20}
+                      step={0.5}
+                      value={strokeW}
+                      onChange={(e) =>
+                        onUpdateAnnotation({ ...draw, strokeWidth: parseFloat(e.target.value) })
+                      }
+                      className="w-16 accent-[#0071E3] cursor-pointer"
+                      title="Strichstärke anpassen"
+                    />
+                    <span className="font-mono text-[10px] w-7 text-right text-white">
+                      {strokeW}px
+                    </span>
+                  </label>
                   {onReorderAnnotation && (
                     <>
                       <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
