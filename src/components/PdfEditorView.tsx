@@ -25,9 +25,10 @@ import {
   Highlighter,
   Stamp,
   ShieldAlert,
-  CheckSquare,
+  Shapes,
   Hash,
   Search,
+  ScanSearch,
   RotateCw,
   Save,
   X,
@@ -46,9 +47,11 @@ import {
   Calendar,
   CheckCircle2,
   Home,
-  ArrowLeft,
+  ChevronDown,
   Printer,
   Palette,
+  Magnet,
+  TextCursorInput,
 } from 'lucide-react';
 import { pdfjsLib } from '../lib/pdfWorker';
 import { AnnotationLayer } from './AnnotationLayer';
@@ -124,6 +127,8 @@ type EditorTool =
   | 'add-redaction'
   | 'draw-freehand';
 
+type ToolbarCategory = 'text' | 'shapes' | 'media' | 'design' | 'protect';
+
 export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   sharedPdfBytes,
   sharedFileName,
@@ -169,8 +174,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   const [isDocSwitcherOpen, setIsDocSwitcherOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
-  const [showShapesMenu, setShowShapesMenu] = useState(false);
-  const [showListMenu, setShowListMenu] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<ToolbarCategory | null>(null);
   const [internalIsAiModalOpen, setInternalIsAiModalOpen] = useState(false);
 
   // Detected interactive AcroForm fields
@@ -919,7 +923,6 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     };
     pushAnnotationsChange((prev) => [...prev, newShape]);
     setSelectedAnnId(newShape.id);
-    setShowShapesMenu(false);
   };
 
   // Insert pre-formatted text block (Checklist, Bullet list, Numbered list, Heading, Date)
@@ -955,7 +958,6 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     pushAnnotationsChange((prev) => [...prev, newTextAnn]);
     setSelectedAnnId(newTextAnn.id);
     setActiveTool('select');
-    setShowListMenu(false);
   };
 
   // Duplicate an existing annotation
@@ -1789,212 +1791,434 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
         </div>
       ) : (
         <>
-          {/* Top Action & Tool Bar */}
-          <div className="min-h-[56px] bg-white border-b border-[#E8E8ED] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-sm z-20">
-            {/* Left: Annotation & Office Tools */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {onGoHome && (
-                <button
-                  onClick={onGoHome}
-                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-gray-700 hover:text-black bg-[#F5F5F7] hover:bg-gray-200 border border-gray-200 transition cursor-pointer mr-1 shadow-xs"
-                  title="Zur Startseite / Hauptmenü (Aktuelles Dokument bleibt erhalten)"
-                >
-                  <ArrowLeft size={14} />
-                  <span>Startseite</span>
-                </button>
-              )}
+          {/* Hidden image upload input (always mounted for Medien & Stempel) */}
+          <input
+            id="image-upload-editor"
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              if (e.target.files?.[0]) {
+                handleInsertImageFile(e.target.files[0], e.target.files[0].name);
+                e.target.value = '';
+              }
+            }}
+          />
 
+          {/* Row 1: Main Categories + Uniform Document, Page & Zoom Controls */}
+          <div className="min-h-[54px] bg-white border-b border-[#E8E8ED] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-xs z-20">
+            {/* Left: Undo/Redo + 5 Main Category Tabs */}
+            <div className="flex flex-wrap items-center gap-2">
               {/* Undo / Redo */}
-              <div className="flex items-center bg-[#F5F5F7] rounded-xl p-0.5 mr-0.5">
+              <div className="flex items-center bg-[#F5F5F7] border border-[#E8E8ED] rounded-xl p-0.5 h-8">
                 <button
+                  type="button"
                   onClick={handleUndo}
                   disabled={undoStack.length === 0}
-                  className="p-1.5 rounded-lg hover:bg-white disabled:opacity-30 text-gray-700 transition"
+                  className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-white disabled:opacity-30 text-gray-700 transition cursor-pointer"
                   title="Rückgängig (Cmd+Z / Strg+Z)"
                 >
                   <Undo2 size={15} />
                 </button>
                 <button
+                  type="button"
                   onClick={handleRedo}
                   disabled={redoStack.length === 0}
-                  className="p-1.5 rounded-lg hover:bg-white disabled:opacity-30 text-gray-700 transition"
+                  className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-white disabled:opacity-30 text-gray-700 transition cursor-pointer"
                   title="Wiederholen (Cmd+Shift+Z)"
                 >
                   <Redo2 size={15} />
                 </button>
               </div>
 
-              {/* Add Text */}
-              <button
-                onClick={() => setActiveTool(activeTool === 'add-text' ? 'select' : 'add-text')}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition ${
-                  activeTool === 'add-text'
-                    ? 'bg-[#0071E3] text-white shadow-sm'
-                    : 'bg-[#F5F5F7] text-[#1D1D1F] hover:bg-gray-200'
-                }`}
-                title="Klicke auf die PDF-Seite, um ein Textfeld zu platzieren und sofort loszuschreiben"
+              {/* 5 Main Categories */}
+              <div
+                role="tablist"
+                aria-label="Werkzeugkategorien"
+                className="flex flex-wrap items-center gap-0.5 bg-[#F5F5F7] border border-[#E8E8ED] p-0.5 rounded-xl"
               >
-                <Type size={14} />
-                <span>Text</span>
-              </button>
+                {(
+                  [
+                    {
+                      id: 'text' as ToolbarCategory,
+                      label: 'Text',
+                      icon: Type,
+                      hasActiveTool: activeTool === 'add-text',
+                    },
+                    {
+                      id: 'shapes' as ToolbarCategory,
+                      label: 'Formen & Zeichnen',
+                      icon: Shapes,
+                      hasActiveTool:
+                        activeTool === 'draw-freehand' || activeTool === 'add-highlight',
+                    },
+                    {
+                      id: 'media' as ToolbarCategory,
+                      label: 'Medien & Stempel',
+                      icon: ImageIcon,
+                      hasActiveTool: false,
+                    },
+                    {
+                      id: 'design' as ToolbarCategory,
+                      label: 'Seite & Design',
+                      icon: Palette,
+                      hasActiveTool: false,
+                      hasIndicator:
+                        Boolean(pageBackgrounds[currentPage]) &&
+                        pageBackgrounds[currentPage] !== '#FFFFFF',
+                    },
+                    {
+                      id: 'protect' as ToolbarCategory,
+                      label: 'Schutz & Formular',
+                      icon: ShieldAlert,
+                      hasActiveTool:
+                        activeTool === 'add-redaction' || activeTool === 'add-form',
+                      badgeCount: formFields.length > 0 ? formFields.length : undefined,
+                    },
+                  ] as const
+                ).map((cat) => {
+                  const Icon = cat.icon;
+                  const isOpen = activeCategory === cat.id;
+                  return (
+                    <button
+                      key={cat.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={isOpen}
+                      aria-expanded={isOpen}
+                      onClick={() =>
+                        setActiveCategory((prev) => (prev === cat.id ? null : cat.id))
+                      }
+                      className={`relative flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                        isOpen
+                          ? 'bg-[#0071E3] text-white shadow-sm'
+                          : 'text-[#1D1D1F] hover:bg-white hover:text-[#0071E3]'
+                      }`}
+                    >
+                      <Icon size={14} className="shrink-0" />
+                      <span>{cat.label}</span>
+                      {'badgeCount' in cat && cat.badgeCount && (
+                        <span
+                          className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
+                            isOpen
+                              ? 'bg-white/25 text-white'
+                              : 'bg-emerald-100 text-emerald-800'
+                          }`}
+                        >
+                          {cat.badgeCount}
+                        </span>
+                      )}
+                      {!isOpen && cat.hasActiveTool && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-[#0071E3] shrink-0"
+                          title="Werkzeug aktiv"
+                        />
+                      )}
+                      {!isOpen && 'hasIndicator' in cat && cat.hasIndicator && (
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-purple-600 shrink-0"
+                          title="Seitenhintergrund aktiv"
+                        />
+                      )}
+                      <ChevronDown
+                        size={12}
+                        className={`shrink-0 transition-transform duration-150 ${
+                          isOpen ? 'rotate-180 opacity-90' : 'opacity-45'
+                        }`}
+                      />
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-              <button title="Ausfüllbares Textfeld im PDF platzieren"
-                aria-pressed={activeTool === 'add-form'}
-                onClick={() => setActiveTool(activeTool === 'add-form' ? 'select' : 'add-form')}
-                className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold ${activeTool === 'add-form' ? 'bg-blue-600 text-white' : 'bg-gray-100 hover:bg-gray-200'}`}>
-                Formularfeld
-              </button>
-
-              {/* Quick Lists & Checklists Dropdown */}
-              <div className="relative">
-                <button
-                  onClick={() => setShowListMenu((s) => !s)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition ${
-                    showListMenu
-                      ? 'bg-[#0071E3] text-white shadow-sm'
-                      : 'bg-[#F5F5F7] text-[#1D1D1F] hover:bg-gray-200'
-                  }`}
-                  title="Checkliste, Aufzählung (•) oder nummerierte Liste (1. 2. 3.) direkt einfügen"
-                >
-                  <ListChecks size={14} />
-                  <span>Listen & Checkliste</span>
-                </button>
-
-                {showListMenu && (
-                  <div
-                    className="absolute left-0 top-10 w-60 bg-white rounded-2xl shadow-2xl border border-gray-200 p-2 z-40 space-y-1 text-xs"
-                    onMouseLeave={() => setShowListMenu(false)}
+            {/* Right: Uniform Page/Zoom + Document Actions */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {/* Page & Zoom Controls */}
+              <div className="flex items-center gap-1.5 bg-[#F5F5F7] border border-[#E8E8ED] px-2 h-8 rounded-xl">
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handlePageChange(currentPage - 1, 'top')}
+                    disabled={currentPage <= 1}
+                    className="p-1 rounded-lg hover:bg-white disabled:opacity-30 transition cursor-pointer"
+                    title="Vorherige Seite (←)"
                   >
-                    <button
-                      onClick={() => handleInsertListTemplate('checklist')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-emerald-50 text-gray-800 font-semibold transition"
-                    >
-                      <ListChecks size={15} className="text-emerald-600" />
-                      <span>Checkliste (☐ zum Abhaken)</span>
-                    </button>
-                    <button
-                      onClick={() => handleInsertListTemplate('bullet')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-blue-50 text-gray-800 font-semibold transition"
-                    >
-                      <List size={15} className="text-[#0071E3]" />
-                      <span>Aufzählung (• Punkte)</span>
-                    </button>
-                    <button
-                      onClick={() => handleInsertListTemplate('numbered')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-blue-50 text-gray-800 font-semibold transition"
-                    >
-                      <ListOrdered size={15} className="text-[#0071E3]" />
-                      <span>Nummerierte Liste (1. 2. 3.)</span>
-                    </button>
-                    <div className="border-t border-gray-100 my-1" />
-                    <button
-                      onClick={() => handleInsertListTemplate('heading')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-gray-100 text-gray-800 font-medium transition"
-                    >
-                      <Heading1 size={14} className="text-gray-700" />
-                      <span>Überschrift + Textblock</span>
-                    </button>
-                    <button
-                      onClick={() => handleInsertListTemplate('date')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-gray-100 text-gray-800 font-medium transition"
-                    >
-                      <Calendar size={14} className="text-gray-700" />
-                      <span>Tagesdatum einfügen</span>
-                    </button>
-                  </div>
-                )}
+                    <ChevronLeft size={15} />
+                  </button>
+                  <span className="text-xs font-semibold px-1 whitespace-nowrap">
+                    {currentPage} / {numPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handlePageChange(currentPage + 1, 'top')}
+                    disabled={currentPage >= numPages}
+                    className="p-1 rounded-lg hover:bg-white disabled:opacity-30 transition cursor-pointer"
+                    title="Nächste Seite (→)"
+                  >
+                    <ChevronRight size={15} />
+                  </button>
+                </div>
+
+                <div className="w-[1px] h-3.5 bg-gray-300" />
+
+                <div className="flex items-center gap-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setScale((s) => Math.max(0.6, s - 0.2))}
+                    className="p-1 rounded-lg hover:bg-white transition cursor-pointer"
+                    title="Verkleinern"
+                  >
+                    <ZoomOut size={14} />
+                  </button>
+                  <span className="text-[11px] font-mono w-9 text-center">
+                    {Math.round(scale * 100)}%
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setScale((s) => Math.min(2.5, s + 0.2))}
+                    className="p-1 rounded-lg hover:bg-white transition cursor-pointer"
+                    title="Vergrößern"
+                  >
+                    <ZoomIn size={14} />
+                  </button>
+                </div>
               </div>
 
-              {/* Paste Text from Clipboard (e.g. from AI research) */}
-              <button
-                onClick={handlePasteFromToolbar}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#F5F5F7] hover:bg-blue-50 hover:text-[#0071E3] text-[#1D1D1F] rounded-xl text-xs font-semibold transition"
-                title="Kopierten Text aus der Zwischenablage (z. B. aus einer KI-Recherche) direkt auf die Seite einfügen (oder Cmd+V / Strg+V drücken)"
-              >
-                <ClipboardPaste size={14} />
-                <span>Einfügen</span>
-              </button>
-
-              {/* Image / Photo / Logo (always visible label, freely movable & resizable) */}
-              <button
-                onClick={() => document.getElementById('image-upload-editor')?.click()}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#F5F5F7] hover:bg-blue-50 hover:text-[#0071E3] text-[#1D1D1F] rounded-xl text-xs font-semibold transition"
-                title="Bild, Foto, Logo oder Screenshot einfügen (frei platzierbar & stufenlos skalierbar – oder per Drag & Drop / Cmd+V)"
-              >
-                <ImageIcon size={14} />
-                <span>Bild / Foto</span>
-              </button>
-              <input
-                id="image-upload-editor"
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  if (e.target.files?.[0]) {
-                    handleInsertImageFile(e.target.files[0], e.target.files[0].name);
-                    e.target.value = '';
-                  }
-                }}
-              />
-
-              {/* Highlighter */}
-              <button
-                onClick={() =>
-                  setActiveTool(activeTool === 'add-highlight' ? 'select' : 'add-highlight')
-                }
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition ${
-                  activeTool === 'add-highlight'
-                    ? 'bg-amber-400 text-amber-950 shadow-sm'
-                    : 'bg-[#F5F5F7] text-[#1D1D1F] hover:bg-amber-100'
-                }`}
-                title="Textmarker auf der Seite platzieren"
-              >
-                <Highlighter size={14} />
-                <span>Marker</span>
-              </button>
-
-              {/* Shapes & Symbols Dropdown (Check, Cross, Rect, Circle, Arrow, Freehand) */}
-              <div className="relative">
+              {/* Document Title + Live Auto-Save Status */}
+              <div className="flex items-center gap-1.5 bg-[#F5F5F7] border border-[#E8E8ED] rounded-xl px-2 h-8 focus-within:border-[#0071E3] focus-within:bg-white transition">
                 <button
-                  onClick={() => setShowShapesMenu((s) => !s)}
-                  className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition ${
-                    activeTool === 'draw-freehand' || showShapesMenu
-                      ? 'bg-[#0071E3] text-white shadow-sm'
-                      : 'bg-[#F5F5F7] text-[#1D1D1F] hover:bg-gray-200'
-                  }`}
-                  title="Häkchen, Kreuz, Rahmen, Pfeil oder Freihand-Stift"
+                  type="button"
+                  onClick={() => setIsSaveModalOpen(true)}
+                  className="text-emerald-600 hover:text-emerald-700 transition cursor-pointer shrink-0"
+                  title={
+                    lastAutoSavedAt
+                      ? `Automatisch zwischengespeichert um ${lastAutoSavedAt.toLocaleTimeString('de-DE')}`
+                      : 'Automatische Zwischenspeicherung aktiv'
+                  }
                 >
-                  <CheckSquare size={14} />
-                  <span>Symbole & Formen</span>
+                  <CheckCircle2 size={14} />
                 </button>
+                <input
+                  type="text"
+                  value={documentTitle}
+                  onChange={(e) => setDocumentTitle(e.target.value)}
+                  placeholder="Dateiname..."
+                  title="Dateiname hier direkt ändern oder im Speichern-Dialog festlegen"
+                  className="bg-transparent text-xs font-semibold text-gray-800 focus:outline-none w-24 sm:w-28"
+                />
+                <span className="text-[11px] font-mono text-gray-400 select-none">.pdf</span>
+              </div>
 
-                {showShapesMenu && (
-                  <div
-                    className="absolute left-0 top-10 w-56 bg-white rounded-2xl shadow-2xl border border-gray-200 p-2 z-40 space-y-1 text-xs"
-                    onMouseLeave={() => setShowShapesMenu(false)}
-                  >
+              {/* Search */}
+              <button
+                type="button"
+                onClick={() => setShowSearchBar((s) => !s)}
+                aria-pressed={showSearchBar}
+                className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                  showSearchBar
+                    ? 'bg-[#0071E3] text-white border-[#0071E3] shadow-sm'
+                    : 'bg-[#F5F5F7] hover:bg-gray-200 text-[#1D1D1F] border-[#E8E8ED]'
+                }`}
+                title="Volltextsuche im Dokument (Cmd+F / Strg+F)"
+              >
+                <Search size={14} />
+                <span>Suchen</span>
+              </button>
+
+              {/* Open / Switch Document */}
+              <button
+                type="button"
+                onClick={() => setIsDocSwitcherOpen(true)}
+                className="flex items-center gap-1.5 h-8 px-2.5 bg-[#F5F5F7] hover:bg-gray-200 text-[#1D1D1F] rounded-xl text-xs font-semibold border border-[#E8E8ED] transition cursor-pointer"
+                title="Anderes PDF laden, leeres Dokument anlegen oder zur Startseite"
+              >
+                <FolderOpen size={14} />
+                <span>Öffnen</span>
+              </button>
+
+              {/* Print */}
+              <button
+                type="button"
+                onClick={handlePrint}
+                disabled={isPrinting || exporting}
+                className="flex items-center gap-1.5 h-8 px-2.5 bg-[#F5F5F7] hover:bg-gray-200 text-[#1D1D1F] rounded-xl text-xs font-semibold border border-[#E8E8ED] transition disabled:opacity-50 cursor-pointer"
+                title="Dokument drucken (Cmd+P / Strg+P)"
+              >
+                {isPrinting ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
+                <span>Drucken</span>
+              </button>
+
+              {/* Save */}
+              <button
+                type="button"
+                onClick={() => setIsSaveModalOpen(true)}
+                disabled={exporting}
+                className="flex items-center gap-1.5 h-8 px-3 bg-[#0071E3] hover:bg-[#0077ED] text-white rounded-xl text-xs font-semibold shadow-sm transition disabled:opacity-60 cursor-pointer"
+                title="Dokument benennen, Speicherort wählen oder als Projekt speichern (Cmd+S / Strg+S)"
+              >
+                {exporting ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                <span>Speichern…</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Row 2: Contextual Feature Bar for the selected Main Category */}
+          {activeCategory && (
+            <div className="bg-[#F8F9FB] border-b border-[#DCE0E8] px-3 py-2 flex items-center justify-between gap-2 shadow-inner z-10">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {activeCategory === 'text' && (
+                  <>
                     <button
+                      type="button"
+                      aria-pressed={activeTool === 'add-text'}
+                      onClick={() =>
+                        setActiveTool(activeTool === 'add-text' ? 'select' : 'add-text')
+                      }
+                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        activeTool === 'add-text'
+                          ? 'bg-[#0071E3] text-white border-[#0071E3] shadow-sm'
+                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3]'
+                      }`}
+                      title="Klicke auf die Seite, um ein Textfeld zu platzieren und sofort loszuschreiben"
+                    >
+                      <Type size={14} />
+                      <span>Textfeld</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingTextArt(null);
+                        setIsTextArtModalOpen(true);
+                      }}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-blue-50 to-indigo-50 hover:from-blue-100 hover:to-indigo-100 text-[#0071E3] border border-blue-200/80 shadow-xs transition cursor-pointer"
+                      title="TextArt & WordArt Studio: Gebogene Schriftzüge, 3D-Effekte, Farbverläufe & Foto-in-Buchstaben"
+                    >
+                      <Sparkles size={14} className="text-[#0071E3]" />
+                      <span>TextArt</span>
+                    </button>
+
+                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
+
+                    <button
+                      type="button"
+                      onClick={() => handleInsertListTemplate('heading')}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
+                      title="Überschrift mit Textblock einfügen"
+                    >
+                      <Heading1 size={14} className="text-gray-700" />
+                      <span>Überschrift</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleInsertListTemplate('checklist')}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-emerald-400/60 hover:bg-emerald-50/70 transition cursor-pointer"
+                      title="Checkliste (☐ zum Abhaken) einfügen"
+                    >
+                      <ListChecks size={14} className="text-emerald-600" />
+                      <span>Checkliste</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleInsertListTemplate('bullet')}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
+                      title="Aufzählung (• Punkte) einfügen"
+                    >
+                      <List size={14} className="text-[#0071E3]" />
+                      <span>Aufzählung</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleInsertListTemplate('numbered')}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
+                      title="Nummerierte Liste (1. 2. 3.) einfügen"
+                    >
+                      <ListOrdered size={14} className="text-[#0071E3]" />
+                      <span>Nummeriert</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleInsertListTemplate('date')}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
+                      title="Aktuelles Tagesdatum einfügen"
+                    >
+                      <Calendar size={14} className="text-gray-700" />
+                      <span>Tagesdatum</span>
+                    </button>
+
+                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
+
+                    <button
+                      type="button"
+                      onClick={handlePasteFromToolbar}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
+                      title="Kopierten Text aus der Zwischenablage direkt auf die Seite einfügen (Cmd+V / Strg+V)"
+                    >
+                      <ClipboardPaste size={14} />
+                      <span>Einfügen</span>
+                    </button>
+                  </>
+                )}
+
+                {activeCategory === 'shapes' && (
+                  <>
+                    <button
+                      type="button"
                       onClick={() => handleInsertShape('check', '#107C41')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-emerald-50 text-gray-800 font-semibold transition"
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-emerald-400/60 hover:bg-emerald-50/70 transition cursor-pointer"
+                      title="Grünes Häkchen (✓) einfügen"
                     >
-                      <Check size={15} className="text-emerald-600 stroke-[3]" />
-                      <span>Häkchen (✓ Grün)</span>
+                      <Check size={14} className="text-emerald-600 stroke-[3]" />
+                      <span>Häkchen</span>
                     </button>
+
                     <button
+                      type="button"
                       onClick={() => handleInsertShape('cross', '#E02020')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-red-50 text-gray-800 font-semibold transition"
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-red-400/60 hover:bg-red-50/70 transition cursor-pointer"
+                      title="Rotes Kreuzchen (✗) einfügen"
                     >
-                      <X size={15} className="text-red-600 stroke-[3]" />
-                      <span>Kreuzchen (✗ Rot)</span>
+                      <X size={14} className="text-red-600 stroke-[3]" />
+                      <span>Kreuz</span>
                     </button>
+
                     <button
+                      type="button"
                       onClick={() => handleInsertShape('rect', '#E02020')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-gray-100 text-gray-800 font-medium transition"
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
+                      title="Rahmen / Kasten einfügen"
                     >
                       <Square size={14} className="text-red-600" />
-                      <span>Rahmen / Kasten</span>
+                      <span>Rahmen</span>
                     </button>
+
                     <button
+                      type="button"
+                      onClick={() => handleInsertShape('circle', '#E02020')}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
+                      title="Kreis / Markierung einfügen"
+                    >
+                      <Circle size={14} className="text-red-600" />
+                      <span>Kreis</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleInsertShape('arrow', '#0071E3')}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
+                      title="Pfeil einfügen"
+                    >
+                      <ArrowRight size={14} className="text-[#0071E3]" />
+                      <span>Pfeil</span>
+                    </button>
+
+                    <button
+                      type="button"
                       onClick={() =>
                         handleInsertShape('rect', '#000000', {
                           isFilled: true,
@@ -2005,281 +2229,264 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                           height: 0.28,
                         })
                       }
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-gray-100 text-gray-800 font-medium transition"
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
+                      title="Hintergrund-Balken (100% Breite, Oben) einfügen"
                     >
-                      <div className="w-3.5 h-3.5 bg-black rounded-sm border border-gray-400" />
-                      <span>Hintergrund-Balken (100% Breite, Oben)</span>
+                      <span className="w-3.5 h-3.5 bg-black rounded-sm border border-gray-400 shrink-0" />
+                      <span>Kopfbalken</span>
                     </button>
+
+                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
+
                     <button
-                      onClick={() => handleInsertShape('circle', '#E02020')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-gray-100 text-gray-800 font-medium transition"
-                    >
-                      <Circle size={14} className="text-red-600" />
-                      <span>Kreis / Markierung</span>
-                    </button>
-                    <button
-                      onClick={() => handleInsertShape('arrow', '#0071E3')}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-gray-100 text-gray-800 font-medium transition"
-                    >
-                      <ArrowRight size={14} className="text-[#0071E3]" />
-                      <span>Pfeil</span>
-                    </button>
-                    <div className="border-t border-gray-100 my-1" />
-                    <button
-                      onClick={() => {
+                      type="button"
+                      aria-pressed={activeTool === 'draw-freehand'}
+                      onClick={() =>
                         setActiveTool(
                           activeTool === 'draw-freehand' ? 'select' : 'draw-freehand'
-                        );
-                        setShowShapesMenu(false);
-                      }}
-                      className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl hover:bg-blue-50 text-[#0071E3] font-semibold transition"
+                        )
+                      }
+                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        activeTool === 'draw-freehand'
+                          ? 'bg-[#0071E3] text-white border-[#0071E3] shadow-sm'
+                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3]'
+                      }`}
+                      title="Freihand-Stift zum Zeichnen auf der Seite"
                     >
                       <Pencil size={14} />
-                      <span>Freihand-Stift zeichnen</span>
+                      <span>Freihand-Stift</span>
                     </button>
-                  </div>
+
+                    {activeTool === 'draw-freehand' && (
+                      <div className="flex items-center gap-1.5 bg-white border border-[#E2E4EA] px-2 h-8 rounded-xl">
+                        {['#0071E3', '#E02020', '#107C41', '#000000'].map((c) => (
+                          <button
+                            key={c}
+                            type="button"
+                            onClick={() => setFreehandColor(c)}
+                            style={{ backgroundColor: c }}
+                            className={`w-4 h-4 rounded-full border border-white shadow-xs transition cursor-pointer ${
+                              freehandColor === c ? 'scale-115 ring-2 ring-[#0071E3]' : 'opacity-75 hover:opacity-100'
+                            }`}
+                            title="Stiftfarbe wählen"
+                          />
+                        ))}
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      aria-pressed={activeTool === 'add-highlight'}
+                      onClick={() =>
+                        setActiveTool(
+                          activeTool === 'add-highlight' ? 'select' : 'add-highlight'
+                        )
+                      }
+                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        activeTool === 'add-highlight'
+                          ? 'bg-amber-400 text-amber-950 border-amber-500 shadow-sm'
+                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-amber-400/70 hover:bg-amber-50'
+                      }`}
+                      title="Textmarker auf der Seite platzieren"
+                    >
+                      <Highlighter size={14} />
+                      <span>Textmarker</span>
+                    </button>
+                  </>
+                )}
+
+                {activeCategory === 'media' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => document.getElementById('image-upload-editor')?.click()}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
+                      title="Bild, Foto, Logo oder Screenshot einfügen (frei platzierbar & skalierbar)"
+                    >
+                      <ImageIcon size={14} className="text-[#0071E3]" />
+                      <span>Bild / Foto</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsStampModalOpen(true)}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-emerald-400/60 hover:bg-emerald-50/70 hover:text-emerald-700 transition cursor-pointer"
+                      title="Firmenstempel (FREIGEGEBEN, BEZAHLT, GEPRÜFT, VERTRAULICH) mit Datum einfügen"
+                    >
+                      <Stamp size={14} className="text-emerald-600" />
+                      <span>Stempel</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsSignatureModalOpen(true)}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
+                      title="Unterschrift zeichnen, tippen oder aus gespeicherten Signaturen einfügen"
+                    >
+                      <PenTool size={14} className="text-gray-700" />
+                      <span>Signatur</span>
+                    </button>
+                  </>
+                )}
+
+                {activeCategory === 'design' && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIsBackgroundModalOpen(true)}
+                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        pageBackgrounds[currentPage] &&
+                        pageBackgrounds[currentPage] !== '#FFFFFF'
+                          ? 'bg-purple-100 text-purple-900 border-purple-300 shadow-xs'
+                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-purple-400/60 hover:bg-purple-50 hover:text-purple-700'
+                      }`}
+                      title="Seitenhintergrund mit Farben, Verläufen und Festmotiven gestalten"
+                    >
+                      <Palette
+                        size={14}
+                        className={
+                          pageBackgrounds[currentPage] &&
+                          pageBackgrounds[currentPage] !== '#FFFFFF'
+                            ? 'text-purple-700'
+                            : 'text-purple-600'
+                        }
+                      />
+                      <span>Hintergrund & Motive</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsDecorationsModalOpen(true)}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-indigo-400/60 hover:bg-indigo-50 hover:text-indigo-700 transition cursor-pointer"
+                      title="Seitenzahlen, Kopf-/Fußzeile oder Wasserzeichen auf alle Seiten anwenden"
+                    >
+                      <Hash size={14} className="text-indigo-600" />
+                      <span>Seitenzahlen & Wasserzeichen</span>
+                    </button>
+
+                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
+
+                    <button
+                      type="button"
+                      aria-pressed={guidesEnabled}
+                      onClick={() => {
+                        localStorage.setItem(
+                          'pdf_tool_alignment_guides',
+                          guidesEnabled ? 'off' : 'on'
+                        );
+                        setGuidesEnabled(!guidesEnabled);
+                      }}
+                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        guidesEnabled
+                          ? 'bg-purple-100 text-purple-900 border-purple-300 shadow-xs'
+                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-purple-400/60 hover:bg-purple-50'
+                      }`}
+                      title="Beim Verschieben an Kanten und Mittellinien einrasten. Alt gedrückt halten, um frei zu verschieben."
+                    >
+                      <Magnet size={14} className={guidesEnabled ? 'text-purple-700' : 'text-gray-500'} />
+                      <span>Hilfslinien: {guidesEnabled ? 'An' : 'Aus'}</span>
+                    </button>
+
+                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
+
+                    <button
+                      type="button"
+                      onClick={handleAddBlankPage}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
+                      title="Fügt eine leere A4-Seite am Ende des Dokuments ein"
+                    >
+                      <Plus size={14} className="text-[#0071E3]" />
+                      <span>Leere Seite</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleRotatePage(currentPage)}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
+                      title="Aktuelle Seite um 90° drehen"
+                    >
+                      <RotateCw size={14} />
+                      <span>90° drehen</span>
+                    </button>
+                  </>
+                )}
+
+                {activeCategory === 'protect' && (
+                  <>
+                    <button
+                      type="button"
+                      aria-pressed={activeTool === 'add-redaction'}
+                      onClick={() =>
+                        setActiveTool(
+                          activeTool === 'add-redaction' ? 'select' : 'add-redaction'
+                        )
+                      }
+                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        activeTool === 'add-redaction'
+                          ? 'bg-red-600 text-white border-red-600 shadow-sm'
+                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-red-400/60 hover:bg-red-50 hover:text-red-700'
+                      }`}
+                      title="Schwärzen & unkenntlich machen: Balken, Verpixeln, Weichzeichnen oder Milchglas – wird beim Speichern unwiderruflich eingebrannt"
+                    >
+                      <ShieldAlert size={14} className={activeTool === 'add-redaction' ? '' : 'text-red-600'} />
+                      <span>Schwärzen</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsRedactSearchOpen(true)}
+                      disabled={!pdfDoc}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-red-400/60 hover:bg-red-50 hover:text-red-700 transition disabled:opacity-40 cursor-pointer"
+                      title="Text suchen und schwärzen: Namen, IBANs, E-Mail-Adressen, Telefonnummern oder Daten im ganzen PDF finden und auf einmal schwärzen"
+                    >
+                      <ScanSearch size={14} className="text-red-600" />
+                      <span>Suchen & schwärzen</span>
+                    </button>
+
+                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
+
+                    <button
+                      type="button"
+                      aria-pressed={activeTool === 'add-form'}
+                      onClick={() =>
+                        setActiveTool(activeTool === 'add-form' ? 'select' : 'add-form')
+                      }
+                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        activeTool === 'add-form'
+                          ? 'bg-[#0071E3] text-white border-[#0071E3] shadow-sm'
+                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3]'
+                      }`}
+                      title="Ausfüllbares Textfeld im PDF platzieren"
+                    >
+                      <TextCursorInput size={14} />
+                      <span>Formularfeld</span>
+                    </button>
+
+                    {formFields.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setIsFormModalOpen(true)}
+                        className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-bold bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 transition shadow-xs cursor-pointer"
+                        title="Erkannte PDF-Formularfelder ausfüllen & schreibschützen"
+                      >
+                        <ClipboardList size={14} />
+                        <span>Formular ausfüllen ({formFields.length})</span>
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
 
-              {/* Company & Status Stamp */}
               <button
-                onClick={() => setIsStampModalOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#F5F5F7] hover:bg-emerald-50 hover:text-emerald-700 text-[#1D1D1F] rounded-xl text-xs font-semibold transition"
-                title="Firmenstempel (FREIGEGEBEN, BEZAHLT, GEPRÜFT, VERTRAULICH) mit Datum einfügen"
+                type="button"
+                onClick={() => setActiveCategory(null)}
+                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/70 transition shrink-0 cursor-pointer"
+                title="Werkzeugleiste einklappen"
               >
-                <Stamp size={14} />
-                <span>Stempel</span>
-              </button>
-
-              {/* TextArt & WordArt Studio */}
-              <button
-                onClick={() => {
-                  setEditingTextArt(null);
-                  setIsTextArtModalOpen(true);
-                }}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-gradient-to-r from-blue-50 to-indigo-50 hover:from-blue-100 hover:to-indigo-100 text-[#0071E3] rounded-xl text-xs font-bold border border-blue-200/80 shadow-sm transition"
-                title="TextArt & WordArt Studio: Gebogene Schriftzüge, 3D-Effekte, Farbverläufe & Foto-in-Buchstaben"
-              >
-                <Sparkles size={14} className="text-[#0071E3]" />
-                <span>TextArt</span>
-              </button>
-
-              {/* DSGVO Redaction (Blackout) */}
-              <button
-                onClick={() =>
-                  setActiveTool(activeTool === 'add-redaction' ? 'select' : 'add-redaction')
-                }
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition ${
-                  activeTool === 'add-redaction'
-                    ? 'bg-red-600 text-white shadow-sm'
-                    : 'bg-[#F5F5F7] text-[#1D1D1F] hover:bg-red-50 hover:text-red-700'
-                }`}
-                title="Schwärzen & unkenntlich machen: Balken, Verpixeln, Weichzeichnen oder Milchglas – wird beim Speichern unwiderruflich eingebrannt"
-              >
-                <ShieldAlert size={14} />
-                <span>Schwärzen</span>
-              </button>
-
-              {/* Text suchen und schwärzen */}
-              <button
-                onClick={() => setIsRedactSearchOpen(true)}
-                disabled={!pdfDoc}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#F5F5F7] text-[#1D1D1F] hover:bg-red-50 hover:text-red-700 rounded-xl text-xs font-semibold transition disabled:opacity-40"
-                title="Text suchen und schwärzen: Namen, IBANs, E-Mail-Adressen, Telefonnummern oder Daten im ganzen PDF finden und auf einmal schwärzen"
-              >
-                <Search size={14} />
-                <span>Suchen & schwärzen</span>
-              </button>
-
-              {/* Signature */}
-              <button
-                onClick={() => setIsSignatureModalOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#F5F5F7] hover:bg-gray-200 text-[#1D1D1F] rounded-xl text-xs font-semibold transition"
-              >
-                <PenTool size={14} />
-                <span>Signatur</span>
-              </button>
-
-              {/* Page Numbers & Watermark */}
-              <button
-                onClick={() => setIsDecorationsModalOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 bg-[#F5F5F7] hover:bg-indigo-50 hover:text-indigo-700 text-[#1D1D1F] rounded-xl text-xs font-semibold transition"
-                title="Seitenzahlen, Kopf-/Fußzeile oder Wasserzeichen auf alle Seiten anwenden"
-              >
-                <Hash size={14} />
-                <span className="hidden 2xl:inline">Seitenzahlen</span>
-              </button>
-
-              {/* Page Background Color */}
-              <button
-                onClick={() => setIsBackgroundModalOpen(true)}
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                  pageBackgrounds[currentPage] && pageBackgrounds[currentPage] !== '#FFFFFF'
-                    ? 'bg-purple-100 text-purple-900 border border-purple-200'
-                    : 'bg-[#F5F5F7] hover:bg-purple-50 hover:text-purple-700 text-[#1D1D1F]'
-                }`}
-                title="Seitenhintergrund mit Farben, Verläufen und Festmotiven gestalten"
-              >
-                <Palette
-                  size={14}
-                  className={
-                    pageBackgrounds[currentPage] && pageBackgrounds[currentPage] !== '#FFFFFF'
-                      ? 'text-purple-700'
-                      : ''
-                  }
-                />
-                <span className="hidden 2xl:inline">Hintergrund</span>
-              </button>
-
-              {/* Interactive Form Fields button (highlighted when PDF has AcroForms) */}
-              {formFields.length > 0 && (
-                <button
-                  onClick={() => setIsFormModalOpen(true)}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 bg-emerald-100 hover:bg-emerald-200 text-emerald-900 rounded-xl text-xs font-bold transition shadow-sm"
-                  title="Erkannte PDF-Formularfelder ausfüllen & schreibschützen"
-                >
-                  <ClipboardList size={14} />
-                  <span>Formular ({formFields.length})</span>
-                </button>
-              )}
-
-              {/* Search Toggle */}
-              <button
-                onClick={() => setShowSearchBar((s) => !s)}
-                className={`p-1.5 rounded-xl text-xs transition ${
-                  showSearchBar
-                    ? 'bg-[#0071E3] text-white'
-                    : 'bg-[#F5F5F7] text-gray-700 hover:bg-gray-200'
-                }`}
-                title="Volltextsuche im Dokument (Cmd+F / Strg+F)"
-              >
-                <Search size={15} />
-              </button>
-
-              <div className="w-[1px] h-4 bg-gray-200 mx-0.5" />
-
-              {/* Gemini AI */}
-              <button
-                onClick={() => setAiOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white rounded-xl text-xs font-semibold shadow-md shadow-indigo-500/20 transition"
-                title="Mit Gemini KI analysieren, Rechnungen nach Excel exportieren, übersetzen oder korrigieren"
-              >
-                <Sparkles size={14} className="animate-pulse" />
-                <span>KI</span>
+                <X size={15} />
               </button>
             </div>
-
-            {/* Middle: Page & Zoom Controls */}
-            <div className="flex items-center gap-2.5 bg-[#F5F5F7] px-2.5 py-1 rounded-xl">
-              <div className="flex items-center gap-0.5">
-                <button
-                  onClick={() => handlePageChange(currentPage - 1, 'top')}
-                  disabled={currentPage <= 1}
-                  className="p-1 rounded hover:bg-white disabled:opacity-30 transition cursor-pointer"
-                  title="Vorherige Seite (←)"
-                >
-                  <ChevronLeft size={16} />
-                </button>
-                <span className="text-xs font-semibold px-1.5 whitespace-nowrap">
-                  {currentPage} / {numPages}
-                </span>
-                <button
-                  onClick={() => handlePageChange(currentPage + 1, 'top')}
-                  disabled={currentPage >= numPages}
-                  className="p-1 rounded hover:bg-white disabled:opacity-30 transition cursor-pointer"
-                  title="Nächste Seite (→)"
-                >
-                  <ChevronRight size={16} />
-                </button>
-              </div>
-
-              <div className="w-[1px] h-3.5 bg-gray-300" />
-
-              <div className="flex items-center gap-0.5">
-                <button
-                  onClick={() => setScale((s) => Math.max(0.6, s - 0.2))}
-                  className="p-1 rounded hover:bg-white transition"
-                  title="Verkleinern"
-                >
-                  <ZoomOut size={15} />
-                </button>
-                <span className="text-[11px] font-mono w-9 text-center">
-                  {Math.round(scale * 100)}%
-                </span>
-                <button
-                  onClick={() => setScale((s) => Math.min(2.5, s + 0.2))}
-                  className="p-1 rounded hover:bg-white transition"
-                  title="Vergrößern"
-                >
-                  <ZoomIn size={15} />
-                </button>
-                <button aria-pressed={guidesEnabled}
-                  className={`ml-1 px-2 py-1 rounded text-xs font-semibold ${guidesEnabled ? 'bg-white text-purple-700' : 'text-gray-600'}`}
-                  title="Beim Verschieben an Kanten und Mittellinien einrasten. Alt gedrückt halten, um frei zu verschieben."
-                  onClick={() => {
-                    localStorage.setItem('pdf_tool_alignment_guides', guidesEnabled ? 'off' : 'on');
-                    setGuidesEnabled(!guidesEnabled);
-                  }}>Hilfslinien</button>
-              </div>
-            </div>
-
-            {/* Right: Auto-Save Indicator, File Name & Save Dialog Button */}
-            <div className="flex items-center gap-1.5">
-              {/* Live Auto-Save Status Badge */}
-              <button
-                onClick={() => setIsSaveModalOpen(true)}
-                className="hidden lg:flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-medium transition border border-emerald-200/70"
-                title={
-                  lastAutoSavedAt
-                    ? `Automatisch im Programm zwischengespeichert um ${lastAutoSavedAt.toLocaleTimeString('de-DE')}. Klicken für Speicher-Optionen.`
-                    : 'Automatische Zwischenspeicherung aktiv'
-                }
-              >
-                <CheckCircle2 size={12} className="text-emerald-600 shrink-0" />
-                <span>Zwischengespeichert</span>
-              </button>
-
-              <div className="flex items-center bg-[#F5F5F7] border border-gray-200/80 rounded-xl px-2 py-1 focus-within:border-[#0071E3] focus-within:bg-white transition">
-                <input
-                  type="text"
-                  value={documentTitle}
-                  onChange={(e) => setDocumentTitle(e.target.value)}
-                  placeholder="Dateiname..."
-                  title="Dateiname hier direkt ändern oder im Speichern-Dialog festlegen"
-                  className="bg-transparent text-xs font-semibold text-gray-800 focus:outline-none w-24 sm:w-32"
-                />
-                <span className="text-[11px] font-mono text-gray-400 select-none">.pdf</span>
-              </div>
-
-              <button
-                onClick={() => setIsDocSwitcherOpen(true)}
-                className="p-1.5 rounded-xl text-gray-600 hover:text-black hover:bg-gray-100 transition cursor-pointer"
-                title="Anderes PDF laden, leeres Dokument anlegen oder zur Startseite"
-              >
-                <FolderOpen size={16} />
-              </button>
-
-              <button
-                onClick={handlePrint}
-                disabled={isPrinting || exporting}
-                className="flex items-center gap-1.5 px-3 py-1.5 bg-[#F5F5F7] hover:bg-gray-200 text-gray-800 rounded-xl text-xs font-semibold border border-gray-200/80 transition disabled:opacity-50 cursor-pointer"
-                title="Dokument drucken (Cmd+P / Strg+P)"
-              >
-                {isPrinting ? <Loader2 size={15} className="animate-spin" /> : <Printer size={15} />}
-                <span>Drucken</span>
-              </button>
-
-              <button
-                onClick={() => setIsSaveModalOpen(true)}
-                disabled={exporting}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 bg-[#0071E3] hover:bg-[#0077ED] text-white rounded-xl text-xs font-semibold shadow-sm transition disabled:opacity-60"
-                title="Dokument benennen, Speicherort wählen oder als Projekt speichern (Cmd+S / Strg+S)"
-              >
-                {exporting ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-                <span>Speichern…</span>
-              </button>
-            </div>
-          </div>
+          )}
 
           {/* Collapsible Fulltext Search Bar */}
           {showSearchBar && (
