@@ -73,6 +73,11 @@ export interface RedactionAnnotation {
   color?: string;
 }
 
+export interface ShapePoint {
+  x: number; // relative to shape box (0..1, can slightly exceed when dragging)
+  y: number;
+}
+
 export interface ShapeAnnotation {
   id: string;
   type: 'shape';
@@ -82,10 +87,28 @@ export interface ShapeAnnotation {
   y: number; // normalized 0..1
   width: number; // normalized 0..1
   height: number; // normalized 0..1
-  color: string; // hex color
-  strokeWidth?: number;
+  color: string; // hex color (stroke / main)
+  strokeWidth?: number; // continuous px (0..24)
   isFilled?: boolean;
   fillColor?: string;
+  /** Eckenradius für Rechteck (in px bei scale=1, 0..100) */
+  borderRadius?: number;
+  /** Art der Füllung für Rechteck & Kreis */
+  fillType?: 'solid' | 'gradient';
+  /** Zweite Farbe für Farbverlauf */
+  fillColorEnd?: string;
+  /** Winkel des Farbverlaufs in Grad (0..360) */
+  fillGradientAngle?: number;
+  /** Deckkraft der Füllung in Prozent (0..100) */
+  fillOpacity?: number;
+  /** Drehung in Grad (-180..180), v. a. für Pfeile */
+  rotation?: number;
+  /** Pfeilrichtung: 'end' (→), 'start' (←), 'both' (↔) */
+  arrowDirection?: 'end' | 'start' | 'both';
+  /** Verformbare Kontrollpunkte für Pfeile (relativ zur Box 0..1) */
+  arrowPoints?: ShapePoint[];
+  /** Weiche Kurve durch Kontrollpunkte (true) oder gerade Segmente (false) */
+  arrowCurved?: boolean;
 }
 
 export interface FreehandDrawingAnnotation {

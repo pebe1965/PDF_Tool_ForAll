@@ -1,6 +1,12 @@
 import { TextArtPreview } from './TextArtPreview';
+import { ShapeStylePanel } from './ShapeStylePanel';
 import { alignAxis, alignmentTargets } from '../lib/alignment';
 import { AlignmentGuides, type GuidePosition } from './AlignmentGuides';
+import {
+  getShapeFillCss,
+  getArrowPoints,
+  buildArrowSvgPaths,
+} from '../lib/shapeEngine';
 import React, { useRef, useState, useEffect } from 'react';
 import {
   Trash2,
@@ -1429,6 +1435,52 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     (e.target as HTMLElement).setPointerCapture(e.pointerId);
   };
 
+  // Drag an individual control point on an arrow shape (supports rotated arrows)
+  const handlePointerDownArrowPoint = (
+    e: React.PointerEvent,
+    sh: ShapeAnnotation,
+    pointIndex: number
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    onSelectAnnotation(sh.id);
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const initialPoints = getArrowPoints(sh).map((p) => ({ ...p }));
+    const boxW = Math.max(1, sh.width * pageWidth);
+    const boxH = Math.max(1, sh.height * pageHeight);
+    const rotRad = -((sh.rotation || 0) * Math.PI) / 180;
+    const cosR = Math.cos(rotRad);
+    const sinR = Math.sin(rotRad);
+
+    const onMove = (ev: PointerEvent) => {
+      const dxScreen = ev.clientX - startX;
+      const dyScreen = ev.clientY - startY;
+      const dxLocal = dxScreen * cosR - dyScreen * sinR;
+      const dyLocal = dxScreen * sinR + dyScreen * cosR;
+      const nextPoints = initialPoints.map((p, idx) =>
+        idx === pointIndex
+          ? {
+              x: Math.max(-0.5, Math.min(1.5, p.x + dxLocal / boxW)),
+              y: Math.max(-2.5, Math.min(3.5, p.y + dyLocal / boxH)),
+            }
+          : p
+      );
+      onUpdateAnnotation({
+        ...sh,
+        arrowPoints: nextPoints,
+      });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  };
+
   // Start resizing generic 2D box (Signature, Highlight, Redaction, Shape, TextArt)
   const handlePointerDownBoxResize = (
     e: React.PointerEvent,
@@ -1920,10 +1972,22 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
           const widthPx = sh.width * pageWidth;
           const heightPx = sh.height * pageHeight;
           const strokeC = sh.color || '#0071E3';
-          const strokeW = sh.strokeWidth !== undefined ? sh.strokeWidth : 2;
-          const isFilled = !!sh.isFilled;
-          const fillC = sh.fillColor || sh.color || '#000000';
-          const scaledStroke = Math.max(1, Math.round(strokeW * (scale || 1)));
+          const strokeW = sh.strokeWidth !== undefined ? sh.strokeWidth : sh.shapeType === 'arrow' ? 2.5 : 2;
+          const scaledStroke = strokeW > 0 ? Math.max(0.5, strokeW * (scale || 1)) : 0;
+          const fillCss = getShapeFillCss(sh);
+          const scaledRadius = Math.round((sh.borderRadius || 0) * (scale || 1));
+          const arrowPts = sh.shapeType === 'arrow' ? getArrowPoints(sh) : [];
+          const arrowSvg =
+            sh.shapeType === 'arrow'
+              ? buildArrowSvgPaths(
+                  arrowPts,
+                  Math.max(1, widthPx),
+                  Math.max(1, heightPx),
+                  Math.max(1, scaledStroke),
+                  sh.arrowDirection || 'end',
+                  sh.arrowCurved !== false
+                )
+              : null;
 
           return (
             <div
@@ -1948,21 +2012,91 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 <div
                   className="w-full h-full pointer-events-none"
                   style={{
-                    backgroundColor: isFilled ? fillC : 'transparent',
+                    background: fillCss,
                     border: strokeW > 0 ? `${scaledStroke}px solid ${strokeC}` : 'none',
                     boxSizing: 'border-box',
-                    borderRadius: strokeW === 0 || isFilled ? 0 : 2,
+                    borderRadius: `${scaledRadius}px`,
                   }}
                 />
               ) : sh.shapeType === 'circle' ? (
                 <div
                   className="w-full h-full pointer-events-none rounded-full"
                   style={{
-                    backgroundColor: isFilled ? fillC : 'transparent',
+                    background: fillCss,
                     border: strokeW > 0 ? `${scaledStroke}px solid ${strokeC}` : 'none',
                     boxSizing: 'border-box',
                   }}
                 />
+              ) : sh.shapeType === 'arrow' && arrowSvg ? (
+                <div
+                  className="w-full h-full relative"
+                  style={{
+                    transform: sh.rotation ? `rotate(${sh.rotation}deg)` : undefined,
+                    transformOrigin: 'center center',
+                  }}
+                >
+                  <svg
+                    viewBox={`0 0 ${Math.max(1, widthPx)} ${Math.max(1, heightPx)}`}
+                    className="w-full h-full overflow-visible pointer-events-none"
+                  >
+                    {isSelected && arrowPts.length >= 3 && (
+                      <polyline
+                        points={arrowPts
+                          .map((p) => `${p.x * widthPx},${p.y * heightPx}`)
+                          .join(' ')}
+                        fill="none"
+                        stroke="#0071E3"
+                        strokeOpacity={0.35}
+                        strokeWidth={1}
+                        strokeDasharray="4 3"
+                      />
+                    )}
+                    <path
+                      d={arrowSvg.shaftPath}
+                      fill="none"
+                      stroke={strokeC}
+                      strokeWidth={Math.max(1.5, scaledStroke)}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                    {arrowSvg.headPaths.map((d, i) => (
+                      <path
+                        key={i}
+                        d={d}
+                        fill="none"
+                        stroke={strokeC}
+                        strokeWidth={Math.max(1.5, scaledStroke)}
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    ))}
+                  </svg>
+
+                  {/* Draggable Control Points for Deforming the Arrow */}
+                  {isSelected &&
+                    arrowPts.map((pt, idx) => (
+                      <div
+                        key={idx}
+                        onPointerDown={(e) => handlePointerDownArrowPoint(e, sh, idx)}
+                        style={{
+                          left: `${pt.x * 100}%`,
+                          top: `${pt.y * 100}%`,
+                        }}
+                        className={`absolute -translate-x-1/2 -translate-y-1/2 w-3.5 h-3.5 rounded-full border-2 shadow-md cursor-grab active:cursor-grabbing z-30 transition-transform hover:scale-125 ${
+                          idx === 0 || idx === arrowPts.length - 1
+                            ? 'bg-[#0071E3] border-white'
+                            : 'bg-white border-[#0071E3]'
+                        }`}
+                        title={
+                          idx === 0
+                            ? 'Startpunkt ziehen'
+                            : idx === arrowPts.length - 1
+                            ? 'Endpunkt ziehen'
+                            : `Biegepunkt ${idx} ziehen`
+                        }
+                      />
+                    ))}
+                </div>
               ) : (
                 <svg
                   viewBox="0 0 100 100"
@@ -1988,134 +2122,18 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                       strokeLinecap="round"
                     />
                   )}
-                  {sh.shapeType === 'arrow' && (
-                    <path
-                      d="M 6 50 L 92 50 M 68 25 L 92 50 L 68 75"
-                      fill="none"
-                      stroke={strokeC}
-                      strokeWidth={Math.max(2, (strokeW || 2.5) * 2)}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  )}
                 </svg>
               )}
 
               {isSelected && (
                 <>
-                  <div
-                    className={`absolute ${sh.y < 0.08 ? 'top-full mt-2' : '-top-11'} left-0 flex items-center gap-1.5 bg-[#1D1D1F] text-white px-2 py-1.5 rounded-xl shadow-xl text-xs z-30 whitespace-nowrap`}
-                    onPointerDown={(e) => e.stopPropagation()}
-                  >
-                    {/* Farbauswahl */}
-                    {['#000000', '#FFFFFF', '#1D1D1F', '#0071E3', '#2BB3A3', '#F0A33A', '#E02020', '#107C41'].map((c) => (
-                      <button
-                        key={c}
-                        onClick={() => onUpdateAnnotation({ ...sh, color: c })}
-                        style={{ backgroundColor: c }}
-                        title={`Farbe: ${c}`}
-                        className={`w-3.5 h-3.5 rounded-full border border-white/60 transition ${
-                          sh.color === c ? 'scale-125 ring-2 ring-white' : 'hover:scale-110'
-                        }`}
-                      />
-                    ))}
-
-                    {/* Füllung umschalten (für Rechteck & Kreis) */}
-                    {(sh.shapeType === 'rect' || sh.shapeType === 'circle') && (
-                      <>
-                        <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
-                        <button
-                          onClick={() => {
-                            const nextFilled = !isFilled;
-                            const nextStroke = !nextFilled && strokeW === 0 ? 2 : strokeW;
-                            onUpdateAnnotation({ ...sh, isFilled: nextFilled, strokeWidth: nextStroke });
-                          }}
-                          className={`px-1.5 py-0.5 rounded text-[11px] font-medium transition ${
-                            isFilled ? 'bg-[#0071E3] text-white font-semibold' : 'hover:bg-white/20 text-gray-300'
-                          }`}
-                          title={isFilled ? 'Fläche gefüllt (Klicken für nur Rahmen)' : 'Nur Rahmen (Klicken für gefüllte Fläche)'}
-                        >
-                          {isFilled ? 'Gefüllt' : 'Rahmen'}
-                        </button>
-                      </>
-                    )}
-
-                    {/* Rahmenstärke (0, 1, 2, 4, 8 px) */}
-                    <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
-                    <span className="text-[10px] text-gray-400 select-none">Rahmen:</span>
-                    {[0, 1, 2, 4, 8].map((w) => (
-                      <button
-                        key={w}
-                        onClick={() => {
-                          const nextFilled = w === 0 && !isFilled ? true : isFilled;
-                          onUpdateAnnotation({ ...sh, strokeWidth: w, isFilled: nextFilled });
-                        }}
-                        className={`px-1.5 py-0.5 rounded text-[11px] transition ${
-                          strokeW === w ? 'bg-white/30 text-white font-bold' : 'hover:bg-white/10 text-gray-300'
-                        }`}
-                        title={w === 0 ? 'Ohne Rahmen (0 px)' : `Rahmenstärke ${w} px`}
-                      >
-                        {w === 0 ? 'Ohne' : `${w}px`}
-                      </button>
-                    ))}
-
-                    {/* Schnell-Aktionen für Rechteck */}
-                    {sh.shapeType === 'rect' && (
-                      <>
-                        <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
-                        <button
-                          onClick={() => onUpdateAnnotation({ ...sh, x: 0, width: 1.0 })}
-                          className="px-1.5 py-0.5 rounded text-[11px] font-medium hover:bg-white/20 text-gray-200 hover:text-white transition"
-                          title="Über die gesamte Seitenbreite spannen (100 %)"
-                        >
-                          100 % Breite
-                        </button>
-                        <button
-                          onClick={() => onUpdateAnnotation({ ...sh, y: 0 })}
-                          className="px-1.5 py-0.5 rounded text-[11px] font-medium hover:bg-white/20 text-gray-200 hover:text-white transition"
-                          title="Ganz nach oben an den Seitenrand anheften"
-                        >
-                          Ganz oben
-                        </button>
-                      </>
-                    )}
-
-                    <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
-                    {onDuplicateAnnotation && (
-                      <button
-                        onClick={() => onDuplicateAnnotation(sh)}
-                        className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white"
-                        title="Duplizieren"
-                      >
-                        <Copy size={12} />
-                      </button>
-                    )}
-                    {onReorderAnnotation && (
-                      <>
-                        <button
-                          onClick={() => onReorderAnnotation(sh.id, 'sendToBack')}
-                          className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white"
-                          title="Ebene: Ganz nach hinten (hinter andere Elemente legen)"
-                        >
-                          <ArrowDown size={12} />
-                        </button>
-                        <button
-                          onClick={() => onReorderAnnotation(sh.id, 'bringToFront')}
-                          className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white"
-                          title="Ebene: Ganz nach vorne (vor alle anderen Elemente legen)"
-                        >
-                          <ArrowUp size={12} />
-                        </button>
-                      </>
-                    )}
-                    <button
-                      onClick={() => onDeleteAnnotation(sh.id)}
-                      className="p-1 hover:bg-red-500 rounded text-red-300 hover:text-white"
-                      title="Löschen"
-                    >
-                      <Trash2 size={12} />
-                    </button>
-                  </div>
+                  <ShapeStylePanel
+                    shape={sh}
+                    onUpdate={onUpdateAnnotation}
+                    onDelete={onDeleteAnnotation}
+                    onDuplicate={onDuplicateAnnotation}
+                    onReorder={onReorderAnnotation}
+                  />
 
                   {/* Corner resize handle */}
                   <div

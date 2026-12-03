@@ -22,6 +22,7 @@ import {
   IMAGE_CORNER_RADIUS,
   Annotation,
   TextAnnotation,
+  ShapeAnnotation,
   MergePageItem,
   PdfFormFieldItem,
   PdfDocumentMetadata,
@@ -31,6 +32,13 @@ import {
 import { classifyLine } from './a4Pagination';
 import { pdfjsLib } from './pdfWorker';
 import { getFontFamilyCss, renderTextArtToPngBytes } from './textArtHelper';
+import {
+  hexToRgbaCss,
+  createAngleLinearGradient,
+  traceRoundedRect,
+  getArrowPoints,
+  drawArrowOnCanvas,
+} from './shapeEngine';
 
 // Helper to convert hex color (#0071E3) to pdf-lib rgb(r, g, b)
 export function hexToRgb(hex: string) {
@@ -147,82 +155,136 @@ async function getEmbeddedFont(
 }
 
 /**
- * Renders a ShapeAnnotation ('check' | 'cross' | 'rect' | 'circle' | 'arrow') into a crisp high-DPI PNG dataUrl
+ * Renders a ShapeAnnotation ('check' | 'cross' | 'rect' | 'circle' | 'arrow') into a crisp high-DPI PNG.
+ * Returns the PNG bytes plus the actual bounding box in PDF points (which may be expanded for rotated/curved arrows).
  */
 async function renderShapeToPngBytes(
-  shapeType: 'check' | 'cross' | 'rect' | 'circle' | 'arrow',
-  color: string,
+  ann: ShapeAnnotation,
   widthPt: number,
-  heightPt: number,
-  strokeWidth: number = 2,
-  isFilled: boolean = false,
-  fillColor?: string
-): Promise<ArrayBuffer> {
+  heightPt: number
+): Promise<{ bytes: ArrayBuffer; drawWidthPt: number; drawHeightPt: number }> {
   const scale = 3;
+  const strokeW = ann.strokeWidth !== undefined ? ann.strokeWidth : ann.shapeType === 'arrow' ? 2.5 : 2;
+  const isFilled = !!ann.isFilled;
+  const strokeColor = ann.color || '#0071E3';
+  const fillColor = ann.fillColor || strokeColor;
+  const fillOpacity = ann.fillOpacity !== undefined ? ann.fillOpacity : 100;
+
+  if (ann.shapeType === 'arrow') {
+    const pts = getArrowPoints(ann);
+    const rotRad = ((ann.rotation || 0) * Math.PI) / 180;
+    const cosR = Math.cos(rotRad);
+    const sinR = Math.sin(rotRad);
+    const headMargin = Math.max(24, strokeW * 5);
+
+    let maxHalfW = widthPt / 2;
+    let maxHalfH = heightPt / 2;
+    for (const p of pts) {
+      const lx = p.x * widthPt - widthPt / 2;
+      const ly = p.y * heightPt - heightPt / 2;
+      const rx = lx * cosR - ly * sinR;
+      const ry = lx * sinR + ly * cosR;
+      maxHalfW = Math.max(maxHalfW, Math.abs(rx) + headMargin);
+      maxHalfH = Math.max(maxHalfH, Math.abs(ry) + headMargin);
+    }
+
+    const drawWidthPt = Math.max(widthPt, maxHalfW * 2);
+    const drawHeightPt = Math.max(heightPt, maxHalfH * 2);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(48, Math.round(drawWidthPt * scale));
+    canvas.height = Math.max(48, Math.round(drawHeightPt * scale));
+    const ctx = canvas.getContext('2d')!;
+
+    ctx.save();
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    if (rotRad) ctx.rotate(rotRad);
+    ctx.translate(-(widthPt * scale) / 2, -(heightPt * scale) / 2);
+    drawArrowOnCanvas(ctx, ann, widthPt * scale, heightPt * scale, scale);
+    ctx.restore();
+
+    const dataUrl = canvas.toDataURL('image/png');
+    const bytes = await fetch(dataUrl).then((r) => r.arrayBuffer());
+    return { bytes, drawWidthPt, drawHeightPt };
+  }
+
   const w = Math.max(48, Math.round(widthPt * scale));
   const h = Math.max(48, Math.round(heightPt * scale));
   const canvas = document.createElement('canvas');
   canvas.width = w;
   canvas.height = h;
   const ctx = canvas.getContext('2d')!;
-  ctx.strokeStyle = color || '#0071E3';
-  ctx.fillStyle = fillColor || color || '#0071E3';
-  const effectiveStroke = strokeWidth > 0 ? Math.max(1, strokeWidth * scale) : 0;
+  ctx.strokeStyle = strokeColor;
+  const effectiveStroke = strokeW > 0 ? Math.max(1, strokeW * scale) : 0;
   ctx.lineWidth = effectiveStroke;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
+  const makeFillStyle = (): string | CanvasGradient => {
+    if (ann.fillType === 'gradient') {
+      const startRgba = hexToRgbaCss(fillColor, fillOpacity);
+      const endRgba = hexToRgbaCss(ann.fillColorEnd || '#FFFFFF', fillOpacity);
+      return createAngleLinearGradient(
+        ctx,
+        w,
+        h,
+        ann.fillGradientAngle ?? 135,
+        startRgba,
+        endRgba
+      );
+    }
+    return hexToRgbaCss(fillColor, fillOpacity);
+  };
+
   const pad = effectiveStroke > 0 ? effectiveStroke / 2 : 0;
 
-  if (shapeType === 'check') {
-    ctx.lineWidth = Math.max(2, (strokeWidth || 3) * scale * 1.2);
+  if (ann.shapeType === 'check') {
+    ctx.lineWidth = Math.max(2, (strokeW || 3) * scale * 1.2);
     ctx.beginPath();
     ctx.moveTo(w * 0.16, h * 0.54);
     ctx.lineTo(w * 0.42, h * 0.8);
     ctx.lineTo(w * 0.85, h * 0.2);
     ctx.stroke();
-  } else if (shapeType === 'cross') {
-    ctx.lineWidth = Math.max(2, (strokeWidth || 3) * scale * 1.2);
+  } else if (ann.shapeType === 'cross') {
+    ctx.lineWidth = Math.max(2, (strokeW || 3) * scale * 1.2);
     ctx.beginPath();
     ctx.moveTo(w * 0.2, h * 0.2);
     ctx.lineTo(w * 0.8, h * 0.8);
     ctx.moveTo(w * 0.8, h * 0.2);
     ctx.lineTo(w * 0.2, h * 0.8);
     ctx.stroke();
-  } else if (shapeType === 'rect') {
+  } else if (ann.shapeType === 'rect') {
+    const radiusPx = Math.max(0, (ann.borderRadius || 0) * scale);
+    traceRoundedRect(ctx, pad, pad, Math.max(1, w - pad * 2), Math.max(1, h - pad * 2), radiusPx);
     if (isFilled) {
-      ctx.fillRect(0, 0, w, h);
-    }
-    if (effectiveStroke > 0) {
-      ctx.strokeRect(pad, pad, Math.max(1, w - pad * 2), Math.max(1, h - pad * 2));
-    }
-  } else if (shapeType === 'circle') {
-    ctx.beginPath();
-    ctx.ellipse(w / 2, h / 2, Math.max(1, (w - pad * 2) / 2), Math.max(1, (h - pad * 2) / 2), 0, 0, Math.PI * 2);
-    if (isFilled) {
+      ctx.fillStyle = makeFillStyle();
       ctx.fill();
     }
     if (effectiveStroke > 0) {
       ctx.stroke();
     }
-  } else if (shapeType === 'arrow') {
-    ctx.lineWidth = Math.max(2, (strokeWidth || 2.5) * scale);
-    const startX = pad + 4;
-    const startY = h / 2;
-    const endX = w - pad - 4;
-    const endY = h / 2;
-    const headLen = Math.min(w, h) * 0.28;
+  } else if (ann.shapeType === 'circle') {
     ctx.beginPath();
-    ctx.moveTo(startX, startY);
-    ctx.lineTo(endX, endY);
-    ctx.lineTo(endX - headLen, endY - headLen * 0.65);
-    ctx.moveTo(endX, endY);
-    ctx.lineTo(endX - headLen, endY + headLen * 0.65);
-    ctx.stroke();
+    ctx.ellipse(
+      w / 2,
+      h / 2,
+      Math.max(1, (w - pad * 2) / 2),
+      Math.max(1, (h - pad * 2) / 2),
+      0,
+      0,
+      Math.PI * 2
+    );
+    if (isFilled) {
+      ctx.fillStyle = makeFillStyle();
+      ctx.fill();
+    }
+    if (effectiveStroke > 0) {
+      ctx.stroke();
+    }
   }
 
   const dataUrl = canvas.toDataURL('image/png');
-  return await fetch(dataUrl).then((r) => r.arrayBuffer());
+  const bytes = await fetch(dataUrl).then((r) => r.arrayBuffer());
+  return { bytes, drawWidthPt: widthPt, drawHeightPt: heightPt };
 }
 
 /**
@@ -478,12 +540,16 @@ export async function applyAnnotationsToPdf(
         const shH = ann.height * pageHeight;
         const shX = ann.x * pageWidth;
         const shY = pageHeight - ((ann.y + ann.height) * pageHeight);
-        const strokeW = ann.strokeWidth !== undefined ? ann.strokeWidth : 2;
+        const strokeW = ann.strokeWidth !== undefined ? ann.strokeWidth : ann.shapeType === 'arrow' ? 2.5 : 2;
         const isFilled = !!ann.isFilled;
         const mainColor = ann.color || '#0071E3';
         const fillColorHex = ann.fillColor || mainColor;
+        const hasFancyRectStyle =
+          (ann.borderRadius || 0) > 0 ||
+          ann.fillType === 'gradient' ||
+          (ann.fillOpacity !== undefined && ann.fillOpacity < 100);
 
-        if (ann.shapeType === 'rect') {
+        if (ann.shapeType === 'rect' && !hasFancyRectStyle) {
           // Native vector rectangle: crisp edges, perfect bleed, zero raster pixelation
           page.drawRectangle({
             x: Math.max(0, shX),
@@ -495,21 +561,19 @@ export async function applyAnnotationsToPdf(
             borderWidth: strokeW > 0 ? strokeW : 0,
           });
         } else {
-          const pngBytes = await renderShapeToPngBytes(
-            ann.shapeType,
-            mainColor,
+          const { bytes, drawWidthPt, drawHeightPt } = await renderShapeToPngBytes(
+            ann,
             shW,
-            shH,
-            strokeW,
-            isFilled,
-            fillColorHex
+            shH
           );
-          const embeddedShape = await pdfDoc.embedPng(pngBytes);
+          const embeddedShape = await pdfDoc.embedPng(bytes);
+          const centerX = shX + shW / 2;
+          const centerY = shY + shH / 2;
           page.drawImage(embeddedShape, {
-            x: Math.max(0, shX),
-            y: Math.max(0, shY),
-            width: shW,
-            height: shH,
+            x: centerX - drawWidthPt / 2,
+            y: centerY - drawHeightPt / 2,
+            width: drawWidthPt,
+            height: drawHeightPt,
           });
         }
       } catch (err) {
