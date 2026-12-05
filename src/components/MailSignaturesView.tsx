@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import {
-  AlignLeft, ArrowRight, Check, CheckCircle2, ChevronDown, Columns2, Copy, CopyPlus, Download, ExternalLink, FolderOpen,
+  AlignLeft, ArrowDown, ArrowRight, ArrowUp, Check, CheckCircle2, ChevronDown, Columns2, Copy, CopyPlus, Download, ExternalLink, FolderOpen,
   ImagePlus, Info, Mail, Minus, Monitor, MessageSquareQuote, MousePointerClick, Palette, Plus, Redo2, Rows2, Scale, Send,
   Smartphone, Sparkles, Trash2, Undo2, UserRound, Wand2, ZoomIn, ZoomOut,
 } from 'lucide-react';
@@ -11,12 +11,12 @@ import type { CanvasSelection, InlineText, PaletteItem, PreviewMode } from './Si
 import { SignatureStylePanel } from './SignatureStylePanel';
 import { renderTextArtToPngBytes } from '../lib/textArtHelper';
 import {
-  createAppleMailSignature, createSignature, downloadSignature, exportSignatureProject, fields, httpsUrl,
+  contactFieldLabels, createAppleMailSignature, createSignature, downloadSignature, exportSignatureProject, fields, httpsUrl,
   importSignature, loadSignatureLibrary, readSignatureImage, renderSignature, resizeSignatureImage,
-  saveSignatureLibrary, signatureBlockOrder, signatureBlocks, signatureFileName, signatureFonts,
+  saveSignatureLibrary, signatureBlockOrder, signatureBlocks, signatureContactOrder, signatureFileName, signatureFonts, signatureLogoPosition,
 } from '../lib/mailSignatures';
 import type {
-  ContactLabelStyle, DividerStyle, ImageShape, SignatureBlock, SignatureFields, SignatureImageSlot,
+  ContactFieldKey, ContactLabelStyle, DividerStyle, ImageShape, LogoPosition, SignatureBlock, SignatureFields, SignatureImageSlot,
   SignatureLibrary, SignatureProject, SignatureTextStyle, SignatureTextTarget, SpacingStyle, VerticalAlign,
 } from '../lib/mailSignatures';
 import type { TextArtAnnotation } from '../types/pdf';
@@ -394,7 +394,7 @@ export function MailSignaturesView() {
   const [client, setClient] = useState<keyof typeof clients>('apple');
   const [mode, setMode] = useState<PreviewMode>('edit');
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop');
-  const [zoom, setZoom] = useState(1);
+  const [zoom, setZoom] = useState(1.15);
   const [selection, setSelection] = useState<CanvasSelection>();
   const [identityTarget, setIdentityTarget] = useState<'name' | 'identity'>('name');
   const [studioStep, setStudioStep] = useState<'content' | 'design' | 'setup'>('content');
@@ -765,10 +765,10 @@ export function MailSignaturesView() {
     const id = project!.id;
     setBusy(true);
     try {
-      update({ image: await readSignatureImage(file) }, undefined, id);
+      update({ image: await readSignatureImage(file), imageUrl: '' }, undefined, id);
       setSelection('logo');
       setMode('edit');
-      setStatus('Grafik übernommen. Ziehe an der blauen Ecke, um die Größe zu ändern.');
+      setStatus('Logo / Foto übernommen! Ziehe an der blauen Ecke für die Größe.');
     } catch (error) {
       setStatus(error instanceof Error ? error.message : 'Die Grafik konnte nicht geöffnet werden.');
     } finally {
@@ -828,14 +828,47 @@ export function MailSignaturesView() {
   }
 
   function layoutSwitch() {
+    const pos = signatureLogoPosition(project!);
+    const setPos = (next: LogoPosition) => {
+      update({
+        logoPosition: next,
+        layout: next === 'left' || next === 'right' ? 'columns' : 'stacked',
+      });
+    };
     return (
-      <div className="flex rounded-xl bg-[#F5F5F7] p-0.5" role="group" aria-label="Anordnung von Grafik und Text">
-        <button type="button" className={segmentClass} aria-pressed={project!.layout === 'columns'}
-          onClick={() => update({ layout: 'columns' })}><Columns2 size={14} /> Grafik neben Text</button>
-        <button type="button" className={segmentClass} aria-pressed={project!.layout === 'stacked'}
-          onClick={() => update({ layout: 'stacked' })}><Rows2 size={14} /> Untereinander</button>
+      <div className="grid grid-cols-4 gap-1 rounded-xl bg-slate-100 p-0.5" role="group" aria-label="Logo-Position">
+        {([
+          { value: 'left', label: 'Links' },
+          { value: 'right', label: 'Rechts' },
+          { value: 'top', label: 'Oben' },
+          { value: 'bottom', label: 'Unten' },
+        ] as const).map(opt => (
+          <button
+            key={opt.value}
+            type="button"
+            aria-pressed={pos === opt.value}
+            onClick={() => setPos(opt.value)}
+            className={`rounded-lg py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+              pos === opt.value
+                ? 'bg-white text-amber-700 shadow-xs ring-1 ring-amber-200'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
       </div>
     );
+  }
+
+  function moveContactField(key: ContactFieldKey, delta: -1 | 1) {
+    const order = signatureContactOrder(project!.contactOrder);
+    const idx = order.indexOf(key);
+    const target = idx + delta;
+    if (idx < 0 || target < 0 || target >= order.length) return;
+    const next = [...order];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    update({ contactOrder: next });
   }
 
   function columnDividerControls(item: SignatureProject) {
@@ -1086,7 +1119,7 @@ export function MailSignaturesView() {
           event.currentTarget.value = '';
           if (file) void loadFile(file);
         }} />
-      <input ref={imageInput} className="hidden" type="file" accept="image/png,image/jpeg" onChange={event => {
+      <input ref={imageInput} className="hidden" type="file" accept="image/*" onChange={event => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
         if (file) void addImage(file);
@@ -1429,9 +1462,9 @@ export function MailSignaturesView() {
 
                   {hasLogo && (
                     <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Logo / Foto &amp; Trennbalken</span>
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Logo-Position &amp; Form</span>
                       {layoutSwitch()}
-                      {project.layout === 'columns' && columnDividerControls(project)}
+                      {(signatureLogoPosition(project) === 'left' || signatureLogoPosition(project) === 'right') && columnDividerControls(project)}
                       <div className="grid grid-cols-3 gap-1 pt-1">
                         {([
                           { value: 'square', label: 'Eckig' },
@@ -1454,6 +1487,64 @@ export function MailSignaturesView() {
                       </div>
                     </div>
                   )}
+
+                  {/* Frei sortierbare Reihenfolge der Kontaktdaten */}
+                  {(() => {
+                    const order = signatureContactOrder(project.contactOrder);
+                    const hasValue = (k: ContactFieldKey) => {
+                      if (k === 'role' || k === 'company') return project.profile === 'business' && Boolean(project[k].trim());
+                      if (k === 'cta') return Boolean(project.ctaText.trim());
+                      return Boolean(project[k].trim());
+                    };
+                    const activeKeys = order.filter(hasValue);
+                    if (activeKeys.length < 2) return null;
+                    return (
+                      <div className="space-y-1.5 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Reihenfolge deiner Daten</span>
+                        <div className="space-y-1">
+                          {activeKeys.map((key, idx) => (
+                            <div key={key} className="flex items-center justify-between rounded-xl border border-slate-200/80 bg-white px-2.5 py-1.5 text-xs">
+                              <span className="font-semibold text-slate-700 truncate">{contactFieldLabels[key]}</span>
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => {
+                                    const prevKey = activeKeys[idx - 1];
+                                    const full = [...order];
+                                    const a = full.indexOf(key);
+                                    const b = full.indexOf(prevKey);
+                                    [full[a], full[b]] = [full[b], full[a]];
+                                    update({ contactOrder: full });
+                                  }}
+                                  className="rounded-lg p-1 text-slate-500 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-25 cursor-pointer"
+                                  title="Nach oben"
+                                >
+                                  <ArrowUp size={13} />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === activeKeys.length - 1}
+                                  onClick={() => {
+                                    const nextKey = activeKeys[idx + 1];
+                                    const full = [...order];
+                                    const a = full.indexOf(key);
+                                    const b = full.indexOf(nextKey);
+                                    [full[a], full[b]] = [full[b], full[a]];
+                                    update({ contactOrder: full });
+                                  }}
+                                  className="rounded-lg p-1 text-slate-500 hover:bg-amber-50 hover:text-amber-700 disabled:opacity-25 cursor-pointer"
+                                  title="Nach unten"
+                                >
+                                  <ArrowDown size={13} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 {/* Bausteine & TextArt */}

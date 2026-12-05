@@ -14,7 +14,7 @@ export const BLOCK_MIME = 'application/x-signature-block';
 export const PALETTE_MIME = 'application/x-signature-palette';
 
 const inlineTexts: readonly SignatureBlock[] = ['greeting', 'note', 'legal'];
-const paperWidth = { desktop: 680, mobile: 380 };
+const paperWidth = { desktop: 780, mobile: 400 };
 
 type ImageBox = { slot: SignatureImageSlot; left: number; top: number; width: number; height: number };
 
@@ -223,7 +223,7 @@ export function SignatureCanvas({
             <div className={`h-2.5 w-2/3 rounded-full ${dark ? 'bg-white/10' : 'bg-gray-100'}`} />
           </div>
 
-          <div className="px-6 pb-8 pt-6">
+          <div className="px-8 pb-12 pt-7 min-h-[260px]">
             {editMode ? (
               <div className="relative" aria-label="Signatur bearbeiten" role="list">
                 {blocks.map((block, index) => {
@@ -292,7 +292,7 @@ export function SignatureCanvas({
                         <div className="overflow-x-auto" dangerouslySetInnerHTML={{ __html: `<div style="${block.style}">${block.html}</div>` }} />
                       ) : (
                         <div className="py-3 text-sm italic text-gray-400">
-                          {block.key === 'identity' ? 'Name und Kontaktdaten links unter „Angaben“ eintragen' : 'Leerer Baustein'}
+                          {block.key === 'identity' ? 'Name und Kontaktdaten rechts unter „1. Vorlage & Daten“ eintragen' : 'Leerer Baustein'}
                         </div>
                       )}
 
@@ -307,8 +307,8 @@ export function SignatureCanvas({
                           <button type="button" className="rounded-lg p-1 text-gray-600 hover:bg-gray-100 disabled:opacity-30" disabled={index === blocks.length - 1}
                             title="Nach unten (Alt + ↓)" aria-label="Nach unten" onClick={() => move(1)}><ArrowDown size={14} /></button>
                           {selection === 'logo' ? (
-                            <button type="button" className="rounded-lg p-1 text-gray-600 hover:bg-gray-100" title="Grafik ersetzen"
-                              aria-label="Grafik ersetzen" onClick={onReplaceImage}><ImagePlus size={14} /></button>
+                            <button type="button" className="rounded-lg p-1 text-gray-600 hover:bg-gray-100" title="Logo / Foto ersetzen"
+                              aria-label="Logo / Foto ersetzen" onClick={onReplaceImage}><ImagePlus size={14} /></button>
                           ) : block.key !== 'textArt' && block.key !== 'divider' && (
                             <button type="button" className="rounded-lg p-1 text-gray-600 hover:bg-gray-100" title="Text bearbeiten (Doppelklick)"
                               aria-label="Text bearbeiten" onClick={() => startEdit(block.key)}><Pencil size={14} /></button>

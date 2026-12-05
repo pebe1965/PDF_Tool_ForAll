@@ -59,12 +59,46 @@ export type ImageShape = 'square' | 'rounded' | 'circle';
 export type VerticalAlign = 'top' | 'middle';
 export type ContactLabelStyle = 'none' | 'text' | 'compact' | 'icon';
 export type SpacingStyle = 'compact' | 'normal' | 'relaxed';
+export type LogoPosition = 'left' | 'right' | 'top' | 'bottom';
+export type ContactFieldKey = 'role' | 'company' | 'address' | 'phone' | 'email' | 'website' | 'social' | 'cta';
+
+export const defaultContactOrder: ContactFieldKey[] = [
+  'role', 'company', 'address', 'phone', 'email', 'website', 'social', 'cta',
+];
+
+export const contactFieldLabels: Record<ContactFieldKey, string> = {
+  role: 'Position',
+  company: 'Firma',
+  address: 'Adresse / Standort',
+  phone: 'Telefon',
+  email: 'E-Mail',
+  website: 'Website',
+  social: 'Weiterer Link',
+  cta: 'Aktions-Button',
+};
+
+export function signatureLogoPosition(project: Pick<SignatureProject, 'layout' | 'logoPosition'>): LogoPosition {
+  if (project.logoPosition === 'left' || project.logoPosition === 'right' || project.logoPosition === 'top' || project.logoPosition === 'bottom') {
+    return project.logoPosition;
+  }
+  return project.layout === 'columns' ? 'left' : 'bottom';
+}
+
+export function signatureContactOrder(order?: readonly ContactFieldKey[]): ContactFieldKey[] {
+  const known = [...new Set((order ?? []).filter(key => defaultContactOrder.includes(key)))];
+  for (const key of defaultContactOrder) {
+    if (!known.includes(key)) known.push(key);
+  }
+  return known;
+}
 
 export type SignatureFields = Record<keyof typeof fields, string>;
 export type SignatureProject = SignatureFields & {
   id: string;
   profile: 'private' | 'business';
   layout: 'stacked' | 'columns';
+  logoPosition?: LogoPosition;
+  contactOrder?: ContactFieldKey[];
   font: SignatureFont;
   color: string;
   image: string;
@@ -103,6 +137,8 @@ export function createSignature(profile: SignatureProject['profile']): Signature
     title: profile === 'business' ? 'Geschäftliche Signatur' : 'Private Signatur',
     greeting: profile === 'business' ? 'Mit freundlichen Grüßen' : 'Viele Grüße',
     layout: profile === 'business' ? 'columns' : 'stacked',
+    logoPosition: profile === 'business' ? 'left' : 'top',
+    contactOrder: [...defaultContactOrder],
     font: 'Arial',
     color: '#145a8d',
     image: '',
@@ -249,20 +285,23 @@ export function renderSignature(project: SignatureProject, options: SignatureRen
     `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:8px;"><tr><td style="background-color:${linkColor};border-radius:6px;padding:6px 14px;text-align:center;"><a href="${escapeHtml(ctaHref || '#')}" target="_blank" style="color:#ffffff;text-decoration:none;font-weight:bold;font-size:12px;font-family:${signatureFonts[signatureTextStyle(project, 'name').font]};display:inline-block;">${escapeHtml(ctaText)}</a></td></tr></table>`
   ) : '';
 
-  const contact = [
-    address && `${labels.address}${text(address)}`,
-    phone && `${labels.phone}${link(phone, /^\+?\d+$/.test(phoneNumber) ? `tel:${phoneNumber}` : '')}`,
-    email && `${labels.email}${link(email, /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? `mailto:${encodeURIComponent(email).replace('%40', '@')}` : '')}`,
-    project.website && `${labels.website}${link(project.website, httpsUrl(project.website))}`,
-    link(project.social, httpsUrl(project.social)),
-    ctaButton,
-  ].filter(Boolean).join('<br>');
+  const contactMap: Record<ContactFieldKey, string> = {
+    role: project.profile === 'business' ? text(project.role) : '',
+    company: project.profile === 'business' ? text(project.company) : '',
+    address: address ? `${labels.address}${text(address)}` : '',
+    phone: phone ? `${labels.phone}${link(phone, /^\+?\d+$/.test(phoneNumber) ? `tel:${phoneNumber}` : '')}` : '',
+    email: email ? `${labels.email}${link(email, /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? `mailto:${encodeURIComponent(email).replace('%40', '@')}` : '')}` : '',
+    website: project.website ? `${labels.website}${link(project.website, httpsUrl(project.website))}` : '',
+    social: project.social ? link(project.social, httpsUrl(project.social)) : '',
+    cta: ctaButton,
+  };
+
+  const orderedContactKeys = signatureContactOrder(project.contactOrder);
+  const orderedContactHtml = orderedContactKeys.map(key => contactMap[key]).filter(Boolean);
 
   const identity = [
     project.name.trim() && `<span style="${style('name')}">${text(project.name)}</span>`,
-    text(project.role),
-    text(project.company),
-    contact,
+    ...orderedContactHtml,
   ].filter(Boolean).join('<br>');
 
   const localImage = imageDataUrl(project.image);
@@ -298,13 +337,35 @@ export function renderSignature(project: SignatureProject, options: SignatureRen
   const hasDivider = dividerStyle !== 'none';
   const vAlign = project.valign ?? (project.profile === 'business' ? 'middle' : 'top');
 
-  const identityColStyle = hasDivider
+  const logoPos = signatureLogoPosition(project);
+  const identityColStyleLeft = hasDivider
     ? `padding:0 0 0 14px;border-left:${dividerWidth}px solid ${dividerColor};${identityStyle}`
     : `padding:0 0 0 12px;${identityStyle}`;
+  const identityColStyleRight = hasDivider
+    ? `padding:0 14px 0 0;border-right:${dividerWidth}px solid ${dividerColor};${identityStyle}`
+    : `padding:0 12px 0 0;${identityStyle}`;
 
-  const identityBlock = project.layout === 'columns' && logo && identity
-    ? `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr><td valign="${vAlign}" style="padding:0 ${hasDivider ? '14px' : '0'} 0 0;">${logo}</td><td valign="${vAlign}" style="${identityColStyle}">${identity}</td></tr></table>`
-    : [identity, logo].filter(Boolean).join('<br>');
+  let identityBlock: string;
+  if (logoPos === 'left' && logo && identity) {
+    identityBlock = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr><td valign="${vAlign}" style="padding:0 ${hasDivider ? '14px' : '0'} 0 0;">${logo}</td><td valign="${vAlign}" style="${identityColStyleLeft}">${identity}</td></tr></table>`;
+  } else if (logoPos === 'right' && logo && identity) {
+    identityBlock = `<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;"><tr><td valign="${vAlign}" style="${identityColStyleRight}">${identity}</td><td valign="${vAlign}" style="padding:0 0 0 ${hasDivider ? '14px' : '0'};">${logo}</td></tr></table>`;
+  } else if (logoPos === 'top') {
+    identityBlock = [logo, identity].filter(Boolean).join('<br>');
+  } else {
+    identityBlock = [identity, logo].filter(Boolean).join('<br>');
+  }
+
+  const plainMap: Record<ContactFieldKey, string> = {
+    role: project.profile === 'business' ? project.role : '',
+    company: project.profile === 'business' ? project.company : '',
+    address,
+    phone,
+    email,
+    website: project.website,
+    social: project.social,
+    cta: ctaText,
+  };
 
   const hDividerColor = project.horizontalDividerColor === 'accent' ? linkColor : '#d2d2d7';
   const hDividerWidth = project.horizontalDividerWidth ?? 1;
@@ -317,7 +378,7 @@ export function renderSignature(project: SignatureProject, options: SignatureRen
     divider: { html: dividerHtml, plain: project.showDivider ? '---' : '', style: 'padding:3px 0;' },
     identity: {
       html: identityBlock,
-      plain: [project.name, project.role, project.company, address, phone, email, project.website, project.social, ctaText]
+      plain: [project.name, ...orderedContactKeys.map(key => plainMap[key])]
         .map(value => (value || '').trim()).filter(Boolean).join('\n'),
       style: identityStyle,
     },
@@ -453,6 +514,8 @@ export async function importSignature(file: File): Promise<SignatureProject> {
       if (typeof source[key] === 'string') project[key] = source[key].slice(0, 12_000);
     }
     project.layout = source.layout === 'columns' ? 'columns' : 'stacked';
+    if (['left', 'right', 'top', 'bottom'].includes(source.logoPosition)) project.logoPosition = source.logoPosition;
+    if (Array.isArray(source.contactOrder)) project.contactOrder = signatureContactOrder(source.contactOrder);
     if (isSignatureFont(source.font)) project.font = source.font;
     if (isColor(source.color)) project.color = source.color;
     if (typeof source.image === 'string') project.image = imageDataUrl(source.image);
@@ -512,19 +575,44 @@ export async function importSignature(file: File): Promise<SignatureProject> {
 }
 
 export async function readSignatureImage(file: File): Promise<string> {
-  if (!['image/png', 'image/jpeg'].includes(file.type) || file.size > 2_000_000) {
-    throw new Error('Wähle ein PNG- oder JPEG-Bild bis 2 MB.');
+  if (file.size > 20_000_000) {
+    throw new Error('Das Bild ist zu groß (maximal 20 MB).');
   }
-  const result = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result));
-    reader.onerror = () => reject(new Error('Das Bild konnte nicht gelesen werden.'));
-    reader.readAsDataURL(file);
-  });
-  const image = new Image();
-  image.src = result;
-  await image.decode();
-  return result;
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const image = new Image();
+    image.src = objectUrl;
+    await image.decode();
+
+    // Auf maximal 800 px Breite herunterskalieren und zuverlässig als PNG oder JPEG ausgeben
+    const maxDim = 800;
+    const scale = Math.min(1, maxDim / Math.max(image.naturalWidth || 1, image.naturalHeight || 1));
+    const width = Math.max(1, Math.round((image.naturalWidth || 1) * scale));
+    const height = Math.max(1, Math.round((image.naturalHeight || 1) * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Das Bild konnte nicht verarbeitet werden.');
+    ctx.drawImage(image, 0, 0, width, height);
+
+    const isJpeg = file.type === 'image/jpeg' || /\.jpe?g$/i.test(file.name);
+    let dataUrl = canvas.toDataURL(isJpeg ? 'image/jpeg' : 'image/png', isJpeg ? 0.9 : undefined);
+    // Falls PNG noch zu groß für das E-Mail-Limit ist, auf JPEG umstellen
+    if (dataUrl.length > MAX_IMAGE_SIZE) {
+      dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+    }
+    if (dataUrl.length > MAX_IMAGE_SIZE) {
+      throw new Error('Die Grafik ist auch verkleinert zu groß für eine E-Mail-Signatur.');
+    }
+    return dataUrl;
+  } catch (err) {
+    if (err instanceof Error && err.message.includes('Signatur')) throw err;
+    throw new Error('Das Bildformat konnte nicht gelesen werden. Bitte ein PNG-, JPG- oder WebP-Bild wählen.');
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 let libraryDb: Promise<IDBDatabase> | undefined;
