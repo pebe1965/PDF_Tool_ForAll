@@ -17,6 +17,7 @@ import {
   Trash2,
   ArrowLeft,
 } from 'lucide-react';
+import { pdfjsLib } from '../lib/pdfWorker';
 import {
   splitPdfByRanges,
   splitPdfEveryNPages,
@@ -42,6 +43,8 @@ interface PdfToolsViewProps {
   sharedFileName: string;
   onSyncToEditor: (bytes: ArrayBuffer, fileName: string) => void;
   onGoHome?: () => void;
+  incomingFile?: { file: File; section?: 'einvoice' | 'split' } | null;
+  onConsumeIncomingFile?: () => void;
 }
 
 type ToolSection = 'split' | 'compress' | 'einvoice' | 'compare' | 'images_meta';
@@ -58,6 +61,8 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
   sharedFileName,
   onSyncToEditor,
   onGoHome,
+  incomingFile,
+  onConsumeIncomingFile,
 }) => {
   const [activeTool, setActiveTool] = useState<ToolSection>('split');
   const [localPdfBytes, setLocalPdfBytes] = useState<ArrayBuffer | null>(null);
@@ -68,9 +73,12 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
   const workingName = localFileName || sharedFileName || 'Dokument.pdf';
 
   // 1. Split states
-  const [splitMode, setSplitMode] = useState<'ranges' | 'every_n'>('ranges');
+  const [splitMode, setSplitMode] = useState<'visual' | 'ranges' | 'every_n'>('visual');
   const [rangeInput, setRangeInput] = useState('1-2, 3-4');
   const [everyN, setEveryN] = useState(1);
+  const [splitThumbnails, setSplitThumbnails] = useState<string[]>([]);
+  const [splitTotalPages, setSplitTotalPages] = useState<number>(0);
+  const [visualCuts, setVisualCuts] = useState<Set<number>>(new Set());
   const [splitResults, setSplitResults] = useState<
     { fileName: string; pageSummary: string; bytes: Uint8Array }[]
   >([]);
@@ -154,6 +162,68 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
     setExportedImages([]);
   };
 
+  useEffect(() => {
+    if (incomingFile) {
+      if (incomingFile.section) setActiveTool(incomingFile.section);
+      handleUploadWorkingPdf(incomingFile.file);
+      onConsumeIncomingFile?.();
+    }
+  }, [incomingFile]);
+
+  // Seitenvorschauen für das visuelle PDF-Teilen laden
+  useEffect(() => {
+    if (!workingBytes || activeTool !== 'split') return;
+    let cancelled = false;
+    setSplitThumbnails([]);
+    setSplitTotalPages(0);
+    setVisualCuts(new Set());
+    (async () => {
+      try {
+        const doc = await pdfjsLib.getDocument({ data: workingBytes.slice(0) }).promise;
+        if (cancelled) return;
+        setSplitTotalPages(doc.numPages);
+        const maxPreview = Math.min(doc.numPages, 36);
+        const thumbs: string[] = [];
+        for (let p = 1; p <= maxPreview; p++) {
+          if (cancelled) return;
+          const page = await doc.getPage(p);
+          const vp = page.getViewport({ scale: 0.24 });
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(vp.width));
+          c.height = Math.max(1, Math.round(vp.height));
+          const ctx = c.getContext('2d');
+          if (ctx) {
+            await page.render({ canvasContext: ctx, viewport: vp }).promise;
+            thumbs.push(c.toDataURL('image/jpeg', 0.72));
+          } else {
+            thumbs.push('');
+          }
+          if (!cancelled) setSplitThumbnails([...thumbs]);
+        }
+      } catch {
+        // Fallback: Nutzer kann jederzeit auf Bereiche/Alle N Seiten umschalten
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [workingBytes, activeTool]);
+
+  const computeVisualRangeString = (): string => {
+    if (splitTotalPages <= 0) return '';
+    const sortedCuts = Array.from(visualCuts)
+      .filter((c) => c >= 1 && c < splitTotalPages)
+      .sort((a, b) => a - b);
+    const parts: string[] = [];
+    let start = 1;
+    for (const cutAfter of sortedCuts) {
+      parts.push(start === cutAfter ? `${start}` : `${start}-${cutAfter}`);
+      start = cutAfter + 1;
+    }
+    parts.push(start === splitTotalPages ? `${start}` : `${start}-${splitTotalPages}`);
+    return parts.join(', ');
+  };
+
   // Run Split
   const handleRunSplit = async () => {
     if (!workingBytes) return;
@@ -161,10 +231,18 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
     setSplitError(null);
     setSplitResults([]);
     try {
-      const res =
-        splitMode === 'ranges'
-          ? await splitPdfByRanges(workingBytes, rangeInput, workingName)
-          : await splitPdfEveryNPages(workingBytes, everyN, workingName);
+      let res;
+      if (splitMode === 'visual') {
+        if (visualCuts.size === 0) {
+          throw new Error('Bitte klicke auf mindestens eine Schere zwischen den Seiten, um eine Trennstelle festzulegen.');
+        }
+        const ranges = computeVisualRangeString();
+        res = await splitPdfByRanges(workingBytes, ranges, workingName);
+      } else if (splitMode === 'ranges') {
+        res = await splitPdfByRanges(workingBytes, rangeInput, workingName);
+      } else {
+        res = await splitPdfEveryNPages(workingBytes, everyN, workingName);
+      }
       setSplitResults(res);
     } catch (err: any) {
       setSplitError(err?.message || 'Fehler beim Teilen der PDF.');
@@ -322,25 +400,15 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-68px)] overflow-hidden bg-[#F5F5F7]">
-      {/* Sub-Navigation Bar */}
-      <div className="bg-white border-b border-[#E8E8ED] px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-sm z-20">
+    <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden aurora-app-bg">
+      {/* Sub-Navigation Bar (Aurora Emerald-Teal Akzent) */}
+      <div className="bg-white/95 backdrop-blur border-b border-slate-200/80 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 z-20">
         <div className="flex flex-wrap items-center gap-1.5">
-          {onGoHome && (
-            <button
-              onClick={onGoHome}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-gray-700 hover:text-black bg-[#F5F5F7] hover:bg-gray-200 border border-gray-200 transition cursor-pointer mr-1 shadow-xs"
-              title="Zurück zum Hauptmenü / Startseite"
-            >
-              <ArrowLeft size={14} />
-              <span>Startseite</span>
-            </button>
-          )}
           {[
-            { id: 'split', label: 'PDF Teilen & Extrahieren', icon: Scissors },
-            { id: 'compress', label: 'Komprimieren (Größe)', icon: Minimize2 },
-            { id: 'einvoice', label: 'E-Rechnung (ZUGFeRD/XML)', icon: FileSpreadsheet },
-            { id: 'compare', label: 'Vertrags-Vergleich (Diff)', icon: GitCompare },
+            { id: 'split', label: 'PDF Teilen', icon: Scissors },
+            { id: 'compress', label: 'Komprimieren', icon: Minimize2 },
+            { id: 'einvoice', label: 'E-Rechnung (ZUGFeRD)', icon: FileSpreadsheet },
+            { id: 'compare', label: 'Vertrags-Vergleich', icon: GitCompare },
             { id: 'images_meta', label: 'PDF ➔ Bilder & Datenschutz', icon: ShieldCheck },
           ].map((item) => {
             const Icon = item.icon;
@@ -349,10 +417,10 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
               <button
                 key={item.id}
                 onClick={() => setActiveTool(item.id as ToolSection)}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition ${
+                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
                   active
-                    ? 'bg-[#0071E3] text-white shadow-sm'
-                    : 'bg-[#F5F5F7] text-gray-700 hover:bg-gray-200'
+                    ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
+                    : 'bg-slate-100/90 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700'
                 }`}
               >
                 <Icon size={14} />
@@ -365,16 +433,16 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
         {/* Active File Indicator + Upload Button */}
         <div className="flex items-center gap-2">
           {workingBytes && (
-            <div className="text-xs bg-blue-50 text-[#0071E3] px-3 py-1.5 rounded-xl border border-blue-200 font-semibold flex items-center gap-1.5">
+            <div className="text-xs bg-emerald-50 text-emerald-800 px-3 py-1.5 rounded-xl border border-emerald-200 font-semibold flex items-center gap-1.5">
               <FileText size={13} />
               <span className="truncate max-w-[180px]">{workingName}</span>
-              <span className="text-[10px] text-blue-600/80 font-mono">
+              <span className="text-[10px] text-emerald-700/80 font-mono">
                 ({formatBytes(workingBytes.byteLength)})
               </span>
             </div>
           )}
 
-          <label className="flex items-center gap-1.5 px-3 py-1.5 bg-gray-900 hover:bg-black text-white rounded-xl text-xs font-semibold cursor-pointer transition shadow-sm">
+          <label className="flex items-center gap-1.5 px-3.5 py-1.5 bg-slate-900 hover:bg-black text-white rounded-xl text-xs font-semibold cursor-pointer transition shadow-sm">
             <Upload size={13} />
             <span>{workingBytes ? 'Andere Datei wählen' : 'PDF auswählen'}</span>
             <input
@@ -391,7 +459,7 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
 
       {/* Main Tool Workspace */}
       <div className="flex-1 overflow-y-auto p-6">
-        <div className="max-w-4xl mx-auto">
+        <div className="max-w-5xl mx-auto">
           {!workingBytes && activeTool !== 'compare' ? (
             <div
               onDragOver={(e) => e.preventDefault()}
@@ -400,18 +468,18 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
                 if (e.dataTransfer.files?.[0]) handleUploadWorkingPdf(e.dataTransfer.files[0]);
               }}
               onClick={() => document.getElementById('tools-file-input')?.click()}
-              className="p-12 bg-white rounded-3xl border-2 border-dashed border-[#D2D2D7] hover:border-[#0071E3] transition-all flex flex-col items-center justify-center text-center shadow-lg cursor-pointer"
+              className="p-12 bg-white rounded-3xl border-2 border-dashed border-emerald-300/90 hover:border-emerald-500 transition-all flex flex-col items-center justify-center text-center shadow-sm hover:shadow-md cursor-pointer"
             >
-              <div className="w-16 h-16 rounded-2xl bg-[#0071E3]/10 text-[#0071E3] flex items-center justify-center mb-4">
-                <Upload size={32} />
+              <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-4 shadow-lg shadow-emerald-500/20">
+                <Upload size={30} />
               </div>
-              <h2 className="text-xl font-bold text-[#1D1D1F] mb-2">
+              <h2 className="text-xl font-bold text-slate-900 mb-2">
                 PDF-Dokument für dieses Werkzeug auswählen
               </h2>
-              <p className="text-xs text-[#86868B] max-w-md mb-6">
+              <p className="text-xs text-slate-500 max-w-md mb-6">
                 Ziehe eine PDF-Datei (oder ZUGFeRD/XRechnung XML) hierhin, um direkt lokal auf deinem Gerät zu starten.
               </p>
-              <span className="px-6 py-2.5 bg-[#0071E3] text-white text-xs font-semibold rounded-xl shadow">
+              <span className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-sm transition">
                 Datei auswählen
               </span>
               <input
@@ -428,58 +496,162 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
             <>
               {/* 1. SPLIT & EXTRACT */}
               {activeTool === 'split' && workingBytes && (
-                <div className="bg-white rounded-3xl border border-gray-200 shadow-sm p-6 space-y-6">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-2xl bg-blue-50 text-[#0071E3] flex items-center justify-center">
-                      <Scissors size={20} />
+                <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm p-6 space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-sm">
+                        <Scissors size={20} />
+                      </div>
+                      <div>
+                        <h3 className="text-base font-bold text-slate-900">
+                          PDF Teilen, Visuelle Trennstellen &amp; Stapel-Trennung
+                        </h3>
+                        <p className="text-xs text-slate-500">
+                          Klicke einfach auf die Schere zwischen zwei Seiten – oder gib Seitenbereiche ein
+                        </p>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="text-base font-bold text-[#1D1D1F]">
-                        PDF Teilen, Seitenbereiche & Stapel-Trennung
-                      </h3>
-                      <p className="text-xs text-gray-500">
-                        Zerlege große Sammel-PDFs nach Seitenbereichen oder automatisch alle N Seiten in Einzel-PDFs
-                      </p>
-                    </div>
+                    {splitMode === 'visual' && splitTotalPages > 1 && (
+                      <span className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                        {visualCuts.size === 0
+                          ? `${splitTotalPages} Seiten · Trennstelle anklicken`
+                          : `Ergebnis: ${visualCuts.size + 1} Teil-PDFs (${computeVisualRangeString()})`}
+                      </span>
+                    )}
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <button
-                      onClick={() => setSplitMode('ranges')}
-                      className={`p-4 rounded-2xl border text-left transition ${
-                        splitMode === 'ranges'
-                          ? 'border-[#0071E3] bg-blue-50/40'
-                          : 'border-gray-200 hover:bg-gray-50'
+                      onClick={() => setSplitMode('visual')}
+                      className={`p-3.5 rounded-2xl border text-left transition cursor-pointer ${
+                        splitMode === 'visual'
+                          ? 'border-emerald-500 bg-emerald-50/50 ring-1 ring-emerald-200'
+                          : 'border-slate-200 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="text-xs font-bold text-gray-900">
-                        Nach Seitenbereichen aufteilen
+                      <div className="text-xs font-bold text-slate-900">
+                        Visuell mit Schere (Empfohlen)
                       </div>
-                      <div className="text-[11px] text-gray-500 mt-0.5">
-                        Z. B. „1-3, 4, 5-Ende“ erzeugt für jeden Bereich ein eigenes PDF
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Trennstellen direkt zwischen den Seitenvorschauen anklicken
+                      </div>
+                    </button>
+
+                    <button
+                      onClick={() => setSplitMode('ranges')}
+                      className={`p-3.5 rounded-2xl border text-left transition cursor-pointer ${
+                        splitMode === 'ranges'
+                          ? 'border-emerald-500 bg-emerald-50/50 ring-1 ring-emerald-200'
+                          : 'border-slate-200 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-slate-900">
+                        Seitenbereiche eintippen
+                      </div>
+                      <div className="text-[11px] text-slate-500 mt-0.5">
+                        Z. B. „1-3, 4, 5-Ende“ erzeugt für jeden Bereich ein PDF
                       </div>
                     </button>
 
                     <button
                       onClick={() => setSplitMode('every_n')}
-                      className={`p-4 rounded-2xl border text-left transition ${
+                      className={`p-3.5 rounded-2xl border text-left transition cursor-pointer ${
                         splitMode === 'every_n'
-                          ? 'border-[#0071E3] bg-blue-50/40'
-                          : 'border-gray-200 hover:bg-gray-50'
+                          ? 'border-emerald-500 bg-emerald-50/50 ring-1 ring-emerald-200'
+                          : 'border-slate-200 hover:bg-slate-50'
                       }`}
                     >
-                      <div className="text-xs font-bold text-gray-900">
+                      <div className="text-xs font-bold text-slate-900">
                         Stapel-Trennung (alle N Seiten)
                       </div>
-                      <div className="text-[11px] text-gray-500 mt-0.5">
+                      <div className="text-[11px] text-slate-500 mt-0.5">
                         Ideal für Sammel-Scans, Lohnabrechnungen oder Einzelblätter
                       </div>
                     </button>
                   </div>
 
-                  {splitMode === 'ranges' ? (
+                  {splitMode === 'visual' ? (
+                    <div className="space-y-2.5">
+                      {splitTotalPages <= 1 ? (
+                        <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 text-xs text-slate-600">
+                          {splitTotalPages === 0
+                            ? 'Seitenvorschauen werden geladen…'
+                            : 'Dieses Dokument hat nur 1 Seite und kann nicht geteilt werden.'}
+                        </div>
+                      ) : (
+                        <>
+                          <div className="overflow-x-auto pb-2">
+                            <div className="flex items-center gap-2 min-w-max py-2 px-1">
+                              {(() => {
+                                let partIdx = 0;
+                                const groupStyles = [
+                                  'border-sky-400 bg-sky-50/60 text-sky-700',
+                                  'border-emerald-400 bg-emerald-50/60 text-emerald-700',
+                                  'border-indigo-400 bg-indigo-50/60 text-indigo-700',
+                                  'border-amber-400 bg-amber-50/60 text-amber-700',
+                                  'border-rose-400 bg-rose-50/60 text-rose-700',
+                                ];
+                                const visibleCount = Math.min(splitTotalPages, 36);
+                                return Array.from({ length: visibleCount }, (_, idx) => {
+                                  const pageNum = idx + 1;
+                                  const style = groupStyles[partIdx % groupStyles.length];
+                                  const currentPart = partIdx + 1;
+                                  const isCut = visualCuts.has(pageNum);
+                                  if (isCut) partIdx++;
+                                  const thumb = splitThumbnails[idx];
+                                  return (
+                                    <React.Fragment key={pageNum}>
+                                      <div className={`w-24 rounded-2xl border-2 p-2 flex flex-col items-center gap-1.5 transition ${style}`}>
+                                        <div className="w-full aspect-[1/1.35] bg-white rounded-lg border border-black/10 overflow-hidden flex items-center justify-center shadow-xs">
+                                          {thumb ? (
+                                            <img src={thumb} alt={`Seite ${pageNum}`} className="w-full h-full object-contain" />
+                                          ) : (
+                                            <FileText size={18} className="text-slate-300" />
+                                          )}
+                                        </div>
+                                        <div className="text-[11px] font-bold">Seite {pageNum}</div>
+                                        <div className="text-[10px] opacity-80">Teil {currentPart}</div>
+                                      </div>
+
+                                      {pageNum < visibleCount && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setVisualCuts((prev) => {
+                                              const next = new Set(prev);
+                                              if (next.has(pageNum)) next.delete(pageNum);
+                                              else next.add(pageNum);
+                                              return next;
+                                            });
+                                          }}
+                                          title={isCut ? 'Trennung hier aufheben' : `Nach Seite ${pageNum} trennen`}
+                                          className={`flex flex-col items-center justify-center w-9 h-28 rounded-xl border-2 border-dashed transition hover:scale-105 cursor-pointer ${
+                                            isCut
+                                              ? 'border-emerald-500 bg-emerald-500 text-white shadow-md'
+                                              : 'border-slate-300 bg-slate-50 text-slate-400 hover:border-emerald-400 hover:text-emerald-600'
+                                          }`}
+                                        >
+                                          <Scissors size={14} />
+                                          {isCut && <span className="text-[9px] font-bold mt-1">Schnitt</span>}
+                                        </button>
+                                      )}
+                                    </React.Fragment>
+                                  );
+                                });
+                              })()}
+                            </div>
+                          </div>
+                          {splitTotalPages > 36 && (
+                            <p className="text-[11px] text-slate-500">
+                              Hinweis: Es werden die ersten 36 Seiten als Vorschau gezeigt. Für sehr lange Dokumente nutze alternativ „Seitenbereiche eintippen“ oder „Alle N Seiten“.
+                            </p>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  ) : splitMode === 'ranges' ? (
                     <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                         Seitenbereiche (kommagetrennt):
                       </label>
                       <input
@@ -487,12 +659,12 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
                         value={rangeInput}
                         onChange={(e) => setRangeInput(e.target.value)}
                         placeholder="z.B. 1-3, 4-5, 6-Ende"
-                        className="w-full px-4 py-2.5 rounded-xl border border-gray-300 text-sm font-mono focus:outline-none focus:border-[#0071E3]"
+                        className="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:border-emerald-500"
                       />
                     </div>
                   ) : (
                     <div>
-                      <label className="block text-xs font-semibold text-gray-700 mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-700 mb-1.5">
                         Nach wie vielen Seiten soll jeweils getrennt werden?
                       </label>
                       <div className="flex items-center gap-3">
@@ -502,9 +674,9 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
                           max={100}
                           value={everyN}
                           onChange={(e) => setEveryN(Math.max(1, parseInt(e.target.value, 10) || 1))}
-                          className="w-28 px-4 py-2 rounded-xl border border-gray-300 text-sm font-bold"
+                          className="w-28 px-4 py-2 rounded-xl border border-slate-300 text-sm font-bold"
                         />
-                        <span className="text-xs text-gray-500">
+                        <span className="text-xs text-slate-500">
                           Seite(n) pro Teildokument (1 = jede Seite einzeln)
                         </span>
                       </div>
@@ -512,7 +684,7 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
                   )}
 
                   {splitError && (
-                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700">
+                    <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-700">
                       {splitError}
                     </div>
                   )}
@@ -520,7 +692,7 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
                   <button
                     onClick={handleRunSplit}
                     disabled={splitLoading}
-                    className="px-6 py-2.5 bg-[#0071E3] hover:bg-[#0077ED] text-white rounded-xl text-xs font-semibold shadow-md transition flex items-center gap-2"
+                    className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold shadow-sm transition flex items-center gap-2 cursor-pointer"
                   >
                     {splitLoading ? (
                       <Loader2 size={15} className="animate-spin" />

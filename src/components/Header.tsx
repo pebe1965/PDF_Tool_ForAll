@@ -13,6 +13,74 @@ interface HeaderProps {
   onOpenSettings?: () => void;
 }
 
+const NAV_ITEMS: {
+  id: AppTab;
+  label: string;
+  longSuffix?: string;
+  title: string;
+  icon: typeof Home;
+  dot: string;
+  activeText: string;
+  activeRing: string;
+}[] = [
+  {
+    id: 'home',
+    label: 'Start',
+    title: 'Startseite & Übersicht',
+    icon: Home,
+    dot: 'bg-slate-400',
+    activeText: 'text-slate-900',
+    activeRing: 'ring-slate-200/80',
+  },
+  {
+    id: 'editor',
+    label: 'PDF-Editor',
+    title: 'Bearbeiten & Signieren',
+    icon: FileEdit,
+    dot: 'bg-sky-500',
+    activeText: 'text-sky-700',
+    activeRing: 'ring-sky-200',
+  },
+  {
+    id: 'merge',
+    label: 'Zusammenführen',
+    longSuffix: ' & Sortieren',
+    title: 'Zusammenführen & Sortieren',
+    icon: FileStack,
+    dot: 'bg-indigo-500',
+    activeText: 'text-indigo-700',
+    activeRing: 'ring-indigo-200',
+  },
+  {
+    id: 'tools',
+    label: 'Werkzeuge',
+    longSuffix: ' & Business',
+    title: 'Werkzeuge & Business',
+    icon: Wrench,
+    dot: 'bg-emerald-500',
+    activeText: 'text-emerald-700',
+    activeRing: 'ring-emerald-200',
+  },
+  {
+    id: 'images',
+    label: 'Bilder',
+    title: 'Bilder bearbeiten & unkenntlich machen',
+    icon: ImageIcon,
+    dot: 'bg-rose-500',
+    activeText: 'text-rose-700',
+    activeRing: 'ring-rose-200',
+  },
+  {
+    id: 'mail-signatures',
+    label: 'Signaturen',
+    title: 'E-Mail-Signaturen gestalten',
+    icon: Mail,
+    dot: 'bg-amber-500',
+    activeText: 'text-amber-700',
+    activeRing: 'ring-amber-200',
+  },
+];
+
 export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onTabChange,
@@ -21,159 +89,105 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenSettings,
 }) => {
   return (
-    <header className="min-h-[68px] flex-wrap py-2 lg:flex-nowrap bg-white/80 backdrop-blur-md border-b border-[#D2D2D7]/60 px-4 sm:px-6 flex items-center justify-between sticky top-0 z-30 select-none gap-2">
-      {/* Brand Logo & Name (Klickbar für Rückkehr zur Startseite) */}
-      <button
-        onClick={() => onTabChange('home')}
-        className="flex items-center gap-2.5 sm:gap-3 flex-shrink-0 group text-left cursor-pointer focus:outline-none transition hover:opacity-90"
-        title="Zur Startseite / Hauptmenü"
-      >
-        <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-gradient-to-tr from-[#0071E3] to-[#42A5F5] text-white flex items-center justify-center shadow-md flex-shrink-0 group-hover:scale-105 transition">
-          <FileEdit size={20} />
-        </div>
-        <div className="min-w-0">
-          <div className="flex items-center gap-1.5 sm:gap-2">
-            <h1 className="font-bold text-base sm:text-lg text-[#1D1D1F] tracking-tight whitespace-nowrap group-hover:text-[#0071E3] transition">
-              Toolbox
-            </h1>
-            <span className="hidden 2xl:inline-block text-[11px] font-semibold bg-blue-100 text-[#0071E3] px-2 py-0.5 rounded-full whitespace-nowrap">
-              PDF, Bilder &amp; mehr
-            </span>
-          </div>
-          <p className="text-xs text-[#86868B] hidden 2xl:block truncate">
-            Kostenlos • Ohne Cloud • 100% Datenschutz
-          </p>
-        </div>
-      </button>
+    <header className="sticky top-0 z-30 select-none bg-white/88 backdrop-blur-md border-b border-slate-200/80">
+      {/* Feine Aurora-Farbsequenz am oberen Fensterrand */}
+      <div className="h-[3px] w-full aurora-sequence-bar" />
 
-      {/* Main Mode Switcher Navigation */}
-      <nav aria-label="Werkzeugbereiche" className="order-last flex w-full min-w-0 flex-wrap items-center lg:order-none lg:w-auto lg:flex-nowrap lg:overflow-x-auto bg-[#F5F5F7] p-1 rounded-2xl border border-[#E8E8ED]">
+      <div className="min-h-[61px] flex-wrap py-2 lg:flex-nowrap px-4 sm:px-5 flex items-center justify-between gap-2">
+        {/* Brand Logo & Name */}
         <button
           onClick={() => onTabChange('home')}
-          className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold transition whitespace-nowrap cursor-pointer ${
-            activeTab === 'home'
-              ? 'bg-white text-[#0071E3] shadow-sm'
-              : 'text-[#86868B] hover:text-[#1D1D1F]'
-          }`}
-          title="Startseite & Übersicht"
+          className="flex items-center gap-2.5 flex-shrink-0 group text-left cursor-pointer focus:outline-none transition hover:opacity-90"
+          title="Zur Startseite / Hauptmenü"
         >
-          <Home size={16} className="flex-shrink-0" />
-          <span>Startseite</span>
+          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-violet-500 text-white flex items-center justify-center shadow-md shadow-indigo-500/20 flex-shrink-0 group-hover:scale-105 transition">
+            <FileEdit size={18} />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <h1 className="font-bold text-base text-slate-900 tracking-tight whitespace-nowrap group-hover:text-sky-600 transition">
+                Toolbox
+              </h1>
+              <span className="hidden 2xl:inline-block text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200/70 px-2 py-0.5 rounded-full whitespace-nowrap">
+                PDF, Bilder &amp; mehr
+              </span>
+            </div>
+            <p className="text-[11px] text-slate-500 hidden 2xl:block truncate">
+              Lokal • Ohne Cloud • 100% Datenschutz
+            </p>
+          </div>
         </button>
 
-        <button
-          onClick={() => onTabChange('editor')}
-          className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold transition whitespace-nowrap cursor-pointer ${
-            activeTab === 'editor'
-              ? 'bg-white text-[#0071E3] shadow-sm'
-              : 'text-[#86868B] hover:text-[#1D1D1F]'
-          }`}
-          title="Bearbeiten & Signieren"
-        >
-          <FileEdit size={16} className="flex-shrink-0" />
-          <span className="flex items-center gap-1.5">
-            <span>Bearbeiten<span className="hidden 2xl:inline"> & Signieren</span></span>
-            {hasActiveDocument && (
-              <span
-                className="w-2 h-2 rounded-full bg-[#0071E3] inline-block animate-pulse"
-                title="Dokument aktiv geöffnet"
-              />
-            )}
-          </span>
-        </button>
+        {/* Main Mode Switcher Navigation with Color Sequences */}
+        <nav aria-label="Werkzeugbereiche" className="order-last flex w-full min-w-0 flex-wrap items-center lg:order-none lg:w-auto lg:flex-nowrap lg:overflow-x-auto bg-slate-900/[0.04] p-1 rounded-2xl border border-slate-200/70 gap-0.5">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onTabChange(item.id)}
+                aria-current={active ? 'page' : undefined}
+                title={item.title}
+                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                  active
+                    ? `bg-white ${item.activeText} shadow-sm ring-1 ${item.activeRing}`
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+                }`}
+              >
+                <span className={`w-2 h-2 rounded-full flex-shrink-0 ${item.dot} ${active ? 'opacity-100' : 'opacity-65'}`} />
+                <Icon size={14} className="flex-shrink-0 hidden sm:inline" />
+                <span className="flex items-center gap-1.5">
+                  <span>
+                    {item.label}
+                    {item.longSuffix && <span className="hidden 2xl:inline">{item.longSuffix}</span>}
+                  </span>
+                  {item.id === 'editor' && hasActiveDocument && (
+                    <span
+                      className="w-1.5 h-1.5 rounded-full bg-sky-500 inline-block animate-pulse"
+                      title="Dokument aktiv geöffnet"
+                    />
+                  )}
+                </span>
+              </button>
+            );
+          })}
+        </nav>
 
-        <button
-          onClick={() => onTabChange('merge')}
-          className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold transition whitespace-nowrap cursor-pointer ${
-            activeTab === 'merge'
-              ? 'bg-white text-[#0071E3] shadow-sm'
-              : 'text-[#86868B] hover:text-[#1D1D1F]'
-          }`}
-          title="Zusammenführen & Sortieren"
-        >
-          <FileStack size={16} className="flex-shrink-0" />
-          <span>Zusammenführen<span className="hidden 2xl:inline"> & Sortieren</span></span>
-        </button>
+        {/* Right: Privacy, AI, Updates & Settings */}
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+          <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-emerald-500/10 text-emerald-700 text-[11px] font-semibold whitespace-nowrap flex-shrink-0">
+            <ShieldCheck size={14} className="text-emerald-600 flex-shrink-0" />
+            <span>100% Lokal</span>
+          </div>
 
-        <button
-          onClick={() => onTabChange('tools')}
-          className={`flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold transition whitespace-nowrap cursor-pointer ${
-            activeTab === 'tools'
-              ? 'bg-white text-[#0071E3] shadow-sm'
-              : 'text-[#86868B] hover:text-[#1D1D1F]'
-          }`}
-          title="Werkzeuge & Business"
-        >
-          <Wrench size={16} className="flex-shrink-0" />
-          <span>Werkzeuge<span className="hidden 2xl:inline"> & Business</span></span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onTabChange('images')}
-          aria-current={activeTab === 'images' ? 'page' : undefined}
-          title="Bilder bearbeiten & unkenntlich machen"
-          className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition cursor-pointer ${activeTab === 'images' ? 'bg-white text-[#0071E3] shadow-sm' : 'text-[#86868B] hover:text-[#1D1D1F]'}`}
-        >
-          <ImageIcon size={16} className="flex-shrink-0" />
-          <span>Bilder</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => onTabChange('mail-signatures')}
-          aria-current={activeTab === 'mail-signatures' ? 'page' : undefined}
-          className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap transition ${activeTab === 'mail-signatures' ? 'bg-white text-[#0071E3] shadow-sm' : 'text-[#86868B] hover:text-[#1D1D1F]'}`}
-        >
-          <Mail size={16} className="flex-shrink-0" />
-          <span>E-Mail-Signaturen</span>
-        </button>
-      </nav>
+          {onOpenAiAssistant && (
+            <button
+              type="button"
+              onClick={onOpenAiAssistant}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-fuchsia-600 hover:from-blue-700 hover:to-fuchsia-700 text-white text-xs font-semibold shadow-sm shadow-indigo-500/25 transition hover:scale-[1.03] active:scale-95 whitespace-nowrap flex-shrink-0 cursor-pointer"
+              title="Dokument mit Gemini KI analysieren, Rechnungen nach Excel exportieren, übersetzen oder korrigieren"
+            >
+              <Sparkles size={13} className="flex-shrink-0" />
+              <span><span className="hidden sm:inline">Gemini </span>KI</span>
+            </button>
+          )}
 
-      {/* Right: Updates, AI Assistant, Security & Version indicator */}
-      <div className="flex items-center gap-1.5 sm:gap-2.5 flex-shrink-0">
-        {onOpenAiAssistant && (
-          <button
-            onClick={onOpenAiAssistant}
-            className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-purple-600 hover:from-blue-700 hover:to-purple-700 text-white text-xs font-semibold shadow-md shadow-indigo-500/20 transition hover:scale-105 active:scale-95 whitespace-nowrap flex-shrink-0"
-            title="Dokument mit Gemini KI analysieren, Rechnungen nach Excel exportieren, übersetzen oder korrigieren"
-          >
-            <Sparkles size={14} className="animate-pulse flex-shrink-0" />
-            <span><span className="hidden sm:inline">Gemini </span>KI</span>
-          </button>
-        )}
+          <UpdateNotification onOpenSettingsUpdates={onOpenSettings} />
 
-        {/* Dynamic Update Notification from GitHub (Opens Settings Updates on click) */}
-        <UpdateNotification onOpenSettingsUpdates={onOpenSettings} />
-
-        {/* Settings & Updates button */}
-        {onOpenSettings && (
-          <button
-            onClick={onOpenSettings}
-            className="flex items-center gap-1.5 p-2 rounded-xl text-gray-600 hover:text-[#1D1D1F] hover:bg-gray-100 transition flex-shrink-0"
-            title="Einstellungen & nach Updates suchen"
-          >
-            <Settings size={18} />
-            <span className="hidden 2xl:inline text-xs font-semibold">Einstellungen</span>
-          </button>
-        )}
-
-        <div className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-700 text-xs font-medium border border-emerald-200 whitespace-nowrap flex-shrink-0">
-          <ShieldCheck size={16} className="text-emerald-600 flex-shrink-0" />
-          <span>Lokal & Offline</span>
+          {onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="flex items-center gap-1.5 px-2 py-1.5 rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-100 transition flex-shrink-0 cursor-pointer"
+              title={`Einstellungen & Updates (v${APP_VERSION})`}
+            >
+              <Settings size={17} />
+              <span className="hidden md:inline text-[11px] font-mono text-slate-500">v{APP_VERSION}</span>
+            </button>
+          )}
         </div>
-
-        {onOpenSettings ? (
-          <button
-            onClick={onOpenSettings}
-            className="hidden md:inline text-[11px] font-mono text-gray-500 bg-gray-100 hover:bg-gray-200 hover:text-black px-2 py-1 rounded-lg transition whitespace-nowrap flex-shrink-0"
-            title={`Version v${APP_VERSION} (Klicken für Updates & Einstellungen)`}
-          >
-            v{APP_VERSION}
-          </button>
-        ) : (
-          <span className="hidden md:inline text-[11px] font-mono text-gray-500 bg-gray-100 px-2 py-1 rounded-lg whitespace-nowrap flex-shrink-0">
-            v{APP_VERSION}
-          </span>
-        )}
       </div>
     </header>
   );

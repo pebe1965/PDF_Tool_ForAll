@@ -34,6 +34,8 @@ interface PdfMergeViewProps {
   sharedFileName: string;
   onSyncToEditor: (bytes: ArrayBuffer, fileName: string) => void;
   onGoHome?: () => void;
+  incomingFiles?: File[] | null;
+  onConsumeIncomingFiles?: () => void;
 }
 
 interface PagePreviewModalProps {
@@ -448,6 +450,8 @@ export const PdfMergeView: React.FC<PdfMergeViewProps> = ({
   sharedFileName,
   onSyncToEditor,
   onGoHome,
+  incomingFiles,
+  onConsumeIncomingFiles,
 }) => {
   const [pages, setPages] = useState<MergePageItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -516,6 +520,13 @@ export const PdfMergeView: React.FC<PdfMergeViewProps> = ({
       loadPagesFromBuffer(sharedPdfBytes, sharedFileName);
     }
   }, [sharedPdfBytes, sharedFileName]);
+
+  useEffect(() => {
+    if (incomingFiles && incomingFiles.length > 0) {
+      handleAddFiles(incomingFiles);
+      onConsumeIncomingFiles?.();
+    }
+  }, [incomingFiles]);
 
   // Process uploaded PDF AND Image files (.pdf, .png, .jpg, .webp)
   const handleAddFiles = async (files: FileList | File[]) => {
@@ -711,23 +722,13 @@ export const PdfMergeView: React.FC<PdfMergeViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-68px)] overflow-hidden bg-[#F5F5F7]">
-      {/* Top Action Bar */}
-      <div className="min-h-[56px] bg-white border-b border-[#E8E8ED] px-6 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-sm z-20">
+    <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden aurora-app-bg">
+      {/* Top Action Bar (Aurora Indigo Akzent) */}
+      <div className="min-h-[54px] bg-white/95 backdrop-blur border-b border-slate-200/80 px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 z-20">
         <div className="flex flex-wrap items-center gap-2.5">
-          {onGoHome && (
-            <button
-              onClick={onGoHome}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-gray-700 hover:text-black bg-[#F5F5F7] hover:bg-gray-200 border border-gray-200 transition cursor-pointer"
-              title="Zur Startseite / Hauptmenü zurückkehren"
-            >
-              <ArrowLeft size={14} />
-              <span>Startseite</span>
-            </button>
-          )}
-          <label className="flex items-center gap-2 px-4 py-1.5 bg-[#0071E3] hover:bg-[#0077ED] text-white rounded-xl text-xs font-semibold cursor-pointer shadow-sm transition">
+          <label className="flex items-center gap-2 px-4 py-1.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-semibold cursor-pointer shadow-sm shadow-indigo-600/20 transition">
             <Plus size={15} />
-            <span>PDFs & Bilder hinzufügen</span>
+            <span>PDFs &amp; Bilder hinzufügen</span>
             <input
               type="file"
               accept="application/pdf,image/*"
@@ -861,19 +862,19 @@ export const PdfMergeView: React.FC<PdfMergeViewProps> = ({
           <div
             onDragOver={handleDragOver}
             onDrop={handleDrop}
-            className="w-full max-w-xl p-12 bg-white rounded-3xl border-2 border-dashed border-[#D2D2D7] hover:border-[#0071E3] transition-all flex flex-col items-center justify-center text-center shadow-lg group cursor-pointer"
+            className="w-full max-w-xl p-12 bg-white rounded-3xl border-2 border-dashed border-indigo-300/90 hover:border-indigo-500 transition-all flex flex-col items-center justify-center text-center shadow-sm hover:shadow-md group cursor-pointer"
             onClick={() => document.getElementById('file-upload-merge')?.click()}
           >
-            <div className="w-20 h-20 rounded-2xl bg-[#0071E3]/10 text-[#0071E3] flex items-center justify-center mb-6 group-hover:scale-105 transition">
-              <FileStack size={38} />
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center mb-5 shadow-lg shadow-indigo-500/20 group-hover:scale-105 transition">
+              <FileStack size={32} />
             </div>
-            <h2 className="text-2xl font-bold text-[#1D1D1F] mb-2">
-              PDFs & Bilder zusammenführen
+            <h2 className="text-xl font-bold text-slate-900 mb-2">
+              PDFs &amp; Bilder zusammenführen
             </h2>
-            <p className="text-sm text-[#86868B] max-w-md mb-6">
-              Ziehe beliebige PDF-Dokumente oder Bilder (PNG, JPG, Belegfotos) hierhin. Sortiere Seiten per Drag & Drop, drehe oder lösche sie im Stapel.
+            <p className="text-xs text-slate-500 max-w-md mb-6">
+              Ziehe beliebige PDF-Dokumente oder Bilder (PNG, JPG, Belegfotos) hierhin. Sortiere Seiten per Drag &amp; Drop, drehe oder lösche sie im Stapel.
             </p>
-            <span className="px-6 py-3 bg-[#0071E3] hover:bg-[#0077ED] text-white font-medium rounded-xl shadow-md transition">
+            <span className="px-6 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-sm transition">
               PDFs oder Bilder auswählen
             </span>
             <input

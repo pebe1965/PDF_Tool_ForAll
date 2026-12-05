@@ -5,7 +5,7 @@
   "integrations": [
     {
       "module": "Bearbeiten & Signieren",
-      "description": "Übersichtliche Werkzeugleiste sowie Vollbild-Zeichenmodus fürs iPad (Apple Pencil, Radiergummi, Lineal, Liniert/Kariert/Punktraster & Form-Erkennung). Textfelder drehen, Schreibschriften erhalten, unterschreiben und WordArt gestalten."
+      "description": "Farbcodierte Oberfläche mit echten Seitenvorschauen, 1-Klick-Stift-Modus fürs iPad (Apple Pencil, Radiergummi, Lineal, Lineaturen & Form-Erkennung), drehbaren Textfeldern, Unterschriften und WordArt."
     },
     {
       "module": "Unkenntlich machen",
@@ -21,11 +21,11 @@
     },
     {
       "module": "Werkzeuge & Business",
-      "description": "PDF teilen und komprimieren, E-Rechnungen (ZUGFeRD/XRechnung) auslesen und nach Excel exportieren, Dokumente vergleichen, PDF in Bilder umwandeln."
+      "description": "PDFs visuell per Schere zwischen den Seiten teilen, komprimieren, E-Rechnungen (ZUGFeRD/XRechnung) auslesen und nach Excel exportieren, Dokumente vergleichen und PDFs in Bilder umwandeln."
     },
     {
       "module": "E-Mail-Signaturen",
-      "description": "Private und geschäftliche Signaturen mit Logo, vertikalem Trennstrich, Button und Pflichtangaben gestalten und in Apple Mail, Outlook, Strato, IONOS, Hetzner, Dogado und Gmail einbinden."
+      "description": "Geführter 3-Schritt-Assistent mit 6 Design-Vorlagen, Logo, Aktions-Button, Pflichtangaben, 1-Klick-Start für Apple Mail und abhakbaren Anleitungen für Outlook, Gmail, Thunderbird, IONOS, Strato, Hetzner und Dogado."
     },
     {
       "module": "Speichern, Drucken & Updates",

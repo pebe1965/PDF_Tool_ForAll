@@ -95,6 +95,8 @@ interface ImageEditorViewProps {
   isActive: boolean;
   onGoHome: () => void;
   onSendToEditor: (bytes: ArrayBuffer, fileName: string) => void;
+  incomingFile?: File | null;
+  onConsumeIncomingFile?: () => void;
 }
 
 const PREVIEW_MAX_PIXELS = 4_000_000;
@@ -117,7 +119,13 @@ const TOOLS: { id: Tool; label: string; hint: string; icon: React.ReactNode }[] 
   { id: 'crop', label: 'Zuschneiden', hint: 'Ausschnitt wählen und zuschneiden (C)', icon: <Crop size={18} /> },
 ];
 
-export const ImageEditorView: React.FC<ImageEditorViewProps> = ({ isActive, onGoHome, onSendToEditor }) => {
+export const ImageEditorView: React.FC<ImageEditorViewProps> = ({
+  isActive,
+  onGoHome,
+  onSendToEditor,
+  incomingFile,
+  onConsumeIncomingFile,
+}) => {
   const [info, setInfo] = useState<ImageInfo | null>(null);
   const [doc, setDoc] = useState<DocState | null>(null);
   const [past, setPast] = useState<DocState[]>([]);
@@ -236,6 +244,13 @@ export const ImageEditorView: React.FC<ImageEditorViewProps> = ({ isActive, onGo
     },
     [openFile, showToast],
   );
+
+  useEffect(() => {
+    if (incomingFile) {
+      openFile(incomingFile, incomingFile.name);
+      onConsumeIncomingFile?.();
+    }
+  }, [incomingFile, openFile, onConsumeIncomingFile]);
 
   /* ---------------- Vorschau ---------------- */
   const previewScale = useMemo(() => {
@@ -686,39 +701,35 @@ export const ImageEditorView: React.FC<ImageEditorViewProps> = ({ isActive, onGo
   /* ---------- Startansicht ---------- */
   if (!doc || !info) {
     return (
-      <div className="h-full overflow-y-auto" {...dropHandlers}>
+      <div className="h-full overflow-y-auto aurora-app-bg" {...dropHandlers}>
         {fileInput}
-        <div className="max-w-4xl mx-auto px-4 py-8 sm:py-12">
-          <button
-            type="button"
-            onClick={onGoHome}
-            className="mb-6 flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-gray-700 bg-white hover:bg-gray-100 border border-gray-200"
-          >
-            <ArrowLeft size={14} /> Startseite
-          </button>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight mb-2">Bilder bearbeiten & unkenntlich machen</h1>
-          <p className="text-sm text-[#86868B] mb-8">
+        <div className="max-w-4xl mx-auto px-4 py-8 sm:py-10">
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-100/80 text-rose-700 text-[11px] font-bold mb-2">
+            Bilder &amp; Datenschutz
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 mb-2">Bilder bearbeiten &amp; unkenntlich machen</h1>
+          <p className="text-sm text-slate-500 mb-7">
             Gesichter, Kennzeichen, Namen oder Kontodaten auf Fotos und Bildschirmfotos verpixeln, weichzeichnen oder schwärzen – komplett auf
             deinem Gerät. Gespeichert wird immer eine Kopie, das Original bleibt unverändert.
           </p>
 
           <div
             onClick={() => fileInputRef.current?.click()}
-            className={`p-10 bg-white rounded-3xl border-2 border-dashed transition flex flex-col items-center text-center shadow-lg cursor-pointer ${
-              isDragOver ? 'border-[#0071E3] bg-blue-50' : 'border-[#D2D2D7] hover:border-[#0071E3]'
+            className={`p-10 bg-white rounded-3xl border-2 border-dashed transition flex flex-col items-center text-center shadow-sm hover:shadow-md cursor-pointer ${
+              isDragOver ? 'border-rose-500 bg-rose-50/70' : 'border-rose-300/90 hover:border-rose-500'
             }`}
           >
-            <div className="w-16 h-16 rounded-2xl bg-[#0071E3]/10 text-[#0071E3] flex items-center justify-center mb-4">
-              <ImagePlus size={32} />
+            <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-rose-500 to-pink-600 text-white flex items-center justify-center mb-4 shadow-lg shadow-rose-500/20">
+              <ImagePlus size={30} />
             </div>
-            <h2 className="text-lg font-bold mb-1">Bild öffnen</h2>
-            <p className="text-sm text-[#86868B] mb-5">
-              Hierher ziehen, auswählen oder ein Bildschirmfoto mit <kbd className="px-1.5 py-0.5 bg-gray-100 rounded border text-xs">Cmd</kbd> /{' '}
-              <kbd className="px-1.5 py-0.5 bg-gray-100 rounded border text-xs">Strg</kbd> +{' '}
-              <kbd className="px-1.5 py-0.5 bg-gray-100 rounded border text-xs">V</kbd> einfügen.
+            <h2 className="text-lg font-bold text-slate-900 mb-1">Bild öffnen</h2>
+            <p className="text-sm text-slate-500 mb-5">
+              Hierher ziehen, auswählen oder ein Bildschirmfoto mit <kbd className="px-1.5 py-0.5 bg-slate-100 rounded border text-xs">Cmd</kbd> /{' '}
+              <kbd className="px-1.5 py-0.5 bg-slate-100 rounded border text-xs">Strg</kbd> +{' '}
+              <kbd className="px-1.5 py-0.5 bg-slate-100 rounded border text-xs">V</kbd> einfügen.
             </p>
-            <span className="px-5 py-2.5 bg-[#0071E3] hover:bg-[#0077ED] text-white text-sm font-semibold rounded-xl shadow-md inline-flex items-center gap-2">
-              <Upload size={16} /> Bild auswählen
+            <span className="px-5 py-2.5 bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold rounded-xl shadow-sm inline-flex items-center gap-2 transition">
+              <Upload size={15} /> Bild auswählen
             </span>
             <p className="text-[11px] text-gray-400 mt-4">JPG, PNG, WebP, GIF, BMP · HEIC auf dem Mac</p>
             {busy && <p className="text-sm text-[#0071E3] mt-3">{busy}</p>}
@@ -771,8 +782,8 @@ export const ImageEditorView: React.FC<ImageEditorViewProps> = ({ isActive, onGo
         // Neues Zeichenwerkzeug: Einstellungen gelten dann für den nächsten Bereich
         if (t.id !== 'select') setSelectedId(null);
       }}
-      className={`flex flex-col items-center gap-0.5 w-16 py-2 rounded-xl text-[10px] font-semibold transition ${
-        tool === t.id ? 'bg-[#0071E3] text-white shadow' : 'text-gray-600 hover:bg-gray-100'
+      className={`flex flex-col items-center gap-0.5 w-16 py-2 rounded-xl text-[10px] font-semibold transition cursor-pointer ${
+        tool === t.id ? 'bg-rose-600 text-white shadow-md shadow-rose-500/20' : 'text-slate-600 hover:bg-rose-50 hover:text-rose-700'
       }`}
     >
       {t.icon}
@@ -783,15 +794,9 @@ export const ImageEditorView: React.FC<ImageEditorViewProps> = ({ isActive, onGo
   return (
     <div className="h-full flex flex-col" {...dropHandlers}>
       {fileInput}
-      {/* Obere Leiste */}
-      <div className="min-h-[52px] bg-white border-b border-[#E8E8ED] px-3 py-1.5 flex flex-wrap items-center gap-2 shadow-sm">
-        <button
-          type="button"
-          onClick={onGoHome}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-gray-700 bg-[#F5F5F7] hover:bg-gray-200 border border-gray-200"
-        >
-          <ArrowLeft size={14} /> Startseite
-        </button>
+      {/* Obere Leiste (Aurora Rose Akzent) */}
+      <div className="min-h-[52px] bg-white/95 backdrop-blur border-b border-slate-200/80 px-4 py-1.5 flex flex-wrap items-center gap-2">
+        <div className="w-2.5 h-2.5 rounded-full bg-rose-500 shrink-0" />
         <div className="min-w-0 px-1">
           <div className="text-sm font-semibold truncate max-w-[260px]" title={info.fileName}>
             {info.fileName}

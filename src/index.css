@@ -7,7 +7,18 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: linear-gradient(135deg, #F6F8FC 0%, #F3F5FB 50%, #F7F4FA 100%);
+    color: #1D1D1F;
   }
+}
+
+/* Aurora Studio Farbsequenz-Linie */
+.aurora-sequence-bar {
+  background: linear-gradient(90deg, #0EA5E9 0%, #6366F1 25%, #10B981 50%, #F43F5E 75%, #F59E0B 100%);
+}
+
+.aurora-app-bg {
+  background: linear-gradient(135deg, #F6F8FC 0%, #F3F5FB 50%, #F7F4FA 100%);
 }
 
 /* Apple-style subtle scrollbar */

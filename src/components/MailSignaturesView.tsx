@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { DragEvent } from 'react';
 import {
-  AlignLeft, Check, ChevronDown, Columns2, Copy, CopyPlus, Download, FolderOpen, ImagePlus, Mail, Minus, Monitor,
-  MessageSquareQuote, MousePointerClick, Palette, Plus, Redo2, Rows2, Scale, Send, Smartphone, Sparkles, Trash2,
-  Undo2, UserRound, ZoomIn, ZoomOut,
+  AlignLeft, ArrowRight, Check, CheckCircle2, ChevronDown, Columns2, Copy, CopyPlus, Download, ExternalLink, FolderOpen,
+  ImagePlus, Info, Mail, Minus, Monitor, MessageSquareQuote, MousePointerClick, Palette, Plus, Redo2, Rows2, Scale, Send,
+  Smartphone, Sparkles, Trash2, Undo2, UserRound, Wand2, ZoomIn, ZoomOut,
 } from 'lucide-react';
 import { TextArtModal } from './TextArtModal';
 import { PALETTE_MIME, SignatureCanvas } from './SignatureCanvas';
@@ -28,7 +28,264 @@ const secondaryClass = 'inline-flex items-center justify-center gap-1.5 rounded-
 const sectionTitle = 'px-1 text-[11px] font-bold uppercase tracking-wider text-gray-400';
 const segmentClass = 'flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-semibold transition aria-pressed:bg-white aria-pressed:text-[#0071E3] aria-pressed:shadow-sm text-gray-600 hover:text-gray-900';
 const zoomSteps = [0.6, 0.75, 0.9, 1, 1.15, 1.3, 1.5];
-const accentSwatches = ['#145a8d', '#0071E3', '#107C41', '#B3261E', '#7E3AF2', '#E8710A', '#1D1D1F'];
+const accentSwatches = ['#0284C7', '#145a8d', '#4F46E5', '#059669', '#E11D48', '#D97706', '#7C3AED', '#1D1D1F'];
+
+type DesignTemplate = {
+  id: string;
+  name: string;
+  tagline: string;
+  bar: string;
+  patch: Partial<SignatureProject>;
+};
+
+const DESIGN_TEMPLATES: DesignTemplate[] = [
+  {
+    id: 'modern-business',
+    name: 'Modern Business',
+    tagline: '2 Spalten · Ozean-Blau · Symbole',
+    bar: 'from-sky-500 to-blue-600',
+    patch: {
+      profile: 'business',
+      layout: 'columns',
+      font: 'Arial',
+      color: '#0284C7',
+      dividerStyle: 'accent',
+      dividerWidth: 2,
+      valign: 'middle',
+      imageShape: 'rounded',
+      imageBorder: false,
+      contactLabels: 'icon',
+      spacing: 'normal',
+      showDivider: false,
+    },
+  },
+  {
+    id: 'executive',
+    name: 'Executive Klassik',
+    tagline: 'Serifenschrift · Bernstein · Edel',
+    bar: 'from-amber-600 to-orange-600',
+    patch: {
+      profile: 'business',
+      layout: 'columns',
+      font: 'Georgia',
+      color: '#B45309',
+      dividerStyle: 'gray',
+      dividerWidth: 1,
+      valign: 'top',
+      imageShape: 'square',
+      imageBorder: false,
+      contactLabels: 'text',
+      spacing: 'relaxed',
+      showDivider: true,
+      horizontalDividerColor: 'gray',
+      horizontalDividerWidth: 1,
+    },
+  },
+  {
+    id: 'creative',
+    name: 'Kreativ & Frisch',
+    tagline: 'Indigo · Rundes Foto · Akzentbalken',
+    bar: 'from-indigo-500 to-violet-600',
+    patch: {
+      profile: 'business',
+      layout: 'columns',
+      font: 'Trebuchet MS',
+      color: '#4F46E5',
+      dividerStyle: 'accent',
+      dividerWidth: 3,
+      valign: 'middle',
+      imageShape: 'circle',
+      imageBorder: true,
+      contactLabels: 'compact',
+      spacing: 'normal',
+      showDivider: false,
+    },
+  },
+  {
+    id: 'minimal',
+    name: 'Minimalist',
+    tagline: '1 Spalte · Smaragd · Klar & luftig',
+    bar: 'from-emerald-500 to-teal-600',
+    patch: {
+      profile: 'business',
+      layout: 'stacked',
+      font: 'Helvetica',
+      color: '#059669',
+      dividerStyle: 'none',
+      imageShape: 'rounded',
+      imageBorder: false,
+      contactLabels: 'compact',
+      spacing: 'relaxed',
+      showDivider: true,
+      horizontalDividerColor: 'accent',
+      horizontalDividerWidth: 2,
+    },
+  },
+  {
+    id: 'personal',
+    name: 'Privat & Herzlich',
+    tagline: 'Korall-Rose · Persönlich · Offen',
+    bar: 'from-rose-500 to-pink-600',
+    patch: {
+      profile: 'private',
+      layout: 'columns',
+      font: 'Trebuchet MS',
+      color: '#E11D48',
+      dividerStyle: 'accent',
+      dividerWidth: 2,
+      valign: 'middle',
+      imageShape: 'circle',
+      imageBorder: false,
+      contactLabels: 'icon',
+      spacing: 'relaxed',
+      showDivider: false,
+    },
+  },
+  {
+    id: 'compact',
+    name: 'Kompakt & Mobil',
+    tagline: 'Schmal · Ideal für Smartphone',
+    bar: 'from-slate-600 to-sky-700',
+    patch: {
+      layout: 'stacked',
+      font: 'Verdana',
+      color: '#145a8d',
+      dividerStyle: 'none',
+      imageShape: 'rounded',
+      contactLabels: 'none',
+      spacing: 'compact',
+      showDivider: true,
+      horizontalDividerColor: 'gray',
+      horizontalDividerWidth: 1,
+    },
+  },
+];
+
+type ClientGuide = {
+  steps: string[];
+  tip: string;
+  webUrl?: string;
+  webLabel?: string;
+};
+
+const clientGuides: Record<keyof typeof clients, ClientGuide> = {
+  apple: {
+    steps: [
+      'Klicke oben auf „Direkt in Apple Mail öffnen“ (oder lade die .eml-Datei herunter und doppelklicke sie).',
+      'Klicke in der geöffneten E-Mail einmal in deine Signatur und drücke ⌘A (Alles markieren) und dann ⌘C (Kopieren).',
+      'Öffne in Apple Mail oben im Menü: Mail → Einstellungen (⌘,) → Tab „Signaturen“ und klicke auf das „+“-Zeichen für eine neue Signatur.',
+      'WICHTIG: Entferne unten rechts den Haken bei „Immer an Standardschrift der E-Mail anpassen“ – dann klicke ins rechte Feld und drücke ⌘V.',
+    ],
+    tip: 'Der häufigste Fehler in Apple Mail: Bleibt der Haken bei „Immer an Standardschrift der E-Mail anpassen“ gesetzt, überschreibt Apple Mail deine Schriftart und Farben!',
+  },
+  outlook: {
+    steps: [
+      'Klicke oben auf „Signatur formatiert kopieren“.',
+      'Öffne Outlook (App oder im Browser) → Zahnrad oben rechts (Einstellungen) → Konto → Signaturen.',
+      'Klicke auf „+ Neue Signatur“, gib einen Namen ein, klicke ins große Textfeld und füge mit Strg+V (Mac: ⌘V) ein.',
+      'Wähle unten deine neue Signatur als Standard für neue Nachrichten aus und klicke auf „Speichern“.',
+    ],
+    tip: 'Falls Bilder in Outlook Web nicht direkt mitkopiert werden, lade deine Grafik über „Grafik laden“ herunter und füge sie im Outlook-Editor über das Bild-Symbol ein.',
+    webUrl: 'https://outlook.live.com/mail/0/options/mail/messageContent',
+    webLabel: 'Outlook Web-Einstellungen öffnen',
+  },
+  gmail: {
+    steps: [
+      'Klicke oben auf „Signatur formatiert kopieren“.',
+      'Öffne Gmail → Zahnrad oben rechts → „Alle Einstellungen aufrufen“ → Reiter „Allgemein“.',
+      'Scrolle nach unten zum Abschnitt „Signatur“, klicke auf „+ Neu erstellen“ und gib einen Namen ein.',
+      'Klicke ins Signaturfeld, drücke Strg+V (Mac: ⌘V) und scrolle ganz nach unten auf „Änderungen speichern“.',
+    ],
+    tip: 'Vergiss nicht, ganz unten auf der Gmail-Einstellungsseite auf „Änderungen speichern“ zu klicken – sonst verwirft Gmail die neue Signatur beim Schließen.',
+    webUrl: 'https://mail.google.com/mail/u/0/#settings/general',
+    webLabel: 'Gmail-Einstellungen direkt öffnen',
+  },
+  thunderbird: {
+    steps: [
+      'Klicke oben auf „HTML-Signaturdatei laden“ und merke dir den Speicherort (z. B. Dokumente-Ordner).',
+      'Öffne Thunderbird → Extras / Menü → Konten-Einstellungen und wähle links dein E-Mail-Konto aus.',
+      'Setze rechts das Häkchen bei „Stattdessen eine Datei als Signatur anhängen (Text, HTML oder Grafik)“.',
+      'Klicke auf „Durchsuchen…“ und wähle die eben gespeicherte .html-Datei aus – fertig!',
+    ],
+    tip: 'Bewahre die .html-Datei an einem festen Ort auf (z. B. in „Dokumente“), da Thunderbird sie bei jeder neuen E-Mail von dort einliest.',
+  },
+  classic: {
+    steps: [
+      'Klicke oben auf „Signatur formatiert kopieren“.',
+      'Öffne im klassischen Outlook für Windows eine neue E-Mail → Menü „Einfügen“ → „Signatur“ → „Signaturen…“.',
+      'Klicke auf „Neu“, gib einen Namen ein, klicke ins Feld „Signatur bearbeiten“ und drücke Strg+V.',
+      'Wähle oben rechts dein E-Mail-Konto und die Signatur für neue Nachrichten aus und bestätige mit „OK“.',
+    ],
+    tip: 'Sollte das klassische Outlook die Abstände verändern, füge die Signatur erst in Word ein, kopiere sie dort erneut und füge sie dann in Outlook ein.',
+  },
+  mac: {
+    steps: [
+      'Klicke oben auf „Signatur formatiert kopieren“.',
+      'Öffne Outlook für Mac → oben im Menü: Outlook → Einstellungen (⌘,) → „Signaturen“.',
+      'Klicke auf „+“, benenne die Signatur, klicke ins Textfeld und drücke ⌘V.',
+      'Wähle unten die neue Signatur als Standard für dein Konto aus und speichere.',
+    ],
+    tip: 'Im neuen Outlook für Mac werden Farben, Trennlinien und Aktions-Buttons beim Einfügen per ⌘V direkt übernommen.',
+  },
+  ionos: {
+    steps: [
+      'Klicke oben auf „Signatur formatiert kopieren“.',
+      'Öffne IONOS Webmail → Zahnrad oben rechts (Einstellungen) → E-Mail → Signaturen.',
+      'Klicke auf „Signatur hinzufügen“, gib einen Namen ein und drücke im Textfeld Strg+V (Mac: ⌘V).',
+      'Klicke auf „Speichern“ und wähle sie als Standard-Signatur aus.',
+    ],
+    tip: 'Prüfe mit einer kurzen Test-E-Mail an dich selbst, ob dein Logo im IONOS-Webmail sauber angezeigt wird.',
+    webUrl: 'https://mail.ionos.de/',
+    webLabel: 'IONOS Webmail öffnen',
+  },
+  strato: {
+    steps: [
+      'Klicke oben auf „Signatur formatiert kopieren“.',
+      'Öffne STRATO Webmail → Zahnrad oben rechts → E-Mail → Signaturen → „Signatur hinzufügen“.',
+      'Klicke ins Eingabefeld, drücke Strg+V (Mac: ⌘V) und speichere die Signatur.',
+    ],
+    tip: 'Aktiviere in den STRATO-Einstellungen „HTML-Format“ für ausgehende E-Mails, damit Farben und Links erhalten bleiben.',
+    webUrl: 'https://webmail.strato.de/',
+    webLabel: 'STRATO Webmail öffnen',
+  },
+  hetzner: {
+    steps: [
+      'Klicke oben auf „Signatur formatiert kopieren“.',
+      'Öffne Hetzner Webmail (Roundcube) → links auf „Einstellungen“ → „Identitäten“ → deine E-Mail-Adresse anklicken.',
+      'WICHTIG: Setze zuerst das Häkchen bei „HTML-Signatur“!',
+      'Klicke ins Signaturfeld, drücke Strg+V (Mac: ⌘V) und klicke auf „Speichern“.',
+    ],
+    tip: 'Ohne das Häkchen bei „HTML-Signatur“ entfernt Roundcube alle Farben, Fettschrift und Links.',
+    webUrl: 'https://webmail.your-server.de/',
+    webLabel: 'Hetzner Webmail öffnen',
+  },
+  dogado: {
+    steps: [
+      'Klicke oben auf „Signatur formatiert kopieren“.',
+      'Öffne Dogado Webmail → Einstellungen → Identitäten / Signaturen → deine E-Mail-Adresse wählen.',
+      'Aktiviere „HTML-Signatur“, klicke ins Feld, drücke Strg+V (Mac: ⌘V) und speichere.',
+    ],
+    tip: 'Sende dir nach dem Speichern eine kurze Test-E-Mail, um die Darstellung zu prüfen.',
+    webUrl: 'https://webmail.dogado.de/',
+    webLabel: 'Dogado Webmail öffnen',
+  },
+  mobile: {
+    steps: [
+      'Klicke oben auf „Klartext kopieren“ (oder sende dir eine Test-E-Mail mit deiner Signatur vom Mac/PC).',
+      'iPhone / iPad: Öffne Einstellungen → Apps → Mail → Signatur und füge sie ein.',
+      'Tipp für formatierte iPhone-Signatur: Nach dem Einfügen auf dem iPhone kurz schütteln und „Attributänderungen widerrufen“ tippen, damit die Formatierung erhalten bleibt!',
+    ],
+    tip: 'Auf Smartphones funktionieren kompakte, 1-spaltige Signaturen am zuverlässigsten.',
+  },
+};
+
+const QUICK_CLIENTS: { key: keyof typeof clients; label: string }[] = [
+  { key: 'apple', label: 'Apple Mail' },
+  { key: 'outlook', label: 'Outlook' },
+  { key: 'gmail', label: 'Gmail' },
+  { key: 'thunderbird', label: 'Thunderbird' },
+  { key: 'mobile', label: 'iPhone / Mobil' },
+];
 
 const clients = {
   apple: 'Apple Mail auf dem Mac',
@@ -140,7 +397,9 @@ export function MailSignaturesView() {
   const [zoom, setZoom] = useState(1);
   const [selection, setSelection] = useState<CanvasSelection>();
   const [identityTarget, setIdentityTarget] = useState<'name' | 'identity'>('name');
-  const [rightTab, setRightTab] = useState<'design' | 'export'>('design');
+  const [studioStep, setStudioStep] = useState<'content' | 'design' | 'setup'>('content');
+  const [checkedSteps, setCheckedSteps] = useState<Record<string, boolean>>({});
+  const [copiedFlag, setCopiedFlag] = useState<'formatted' | 'plain' | null>(null);
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [textArtOpen, setTextArtOpen] = useState(false);
   const [textArtBefore, setTextArtBefore] = useState<SignatureBlock | null>();
@@ -271,7 +530,7 @@ export function MailSignaturesView() {
 
   function insertFromPalette(item: PaletteItem, before: SignatureBlock | null) {
     setMode('edit');
-    setRightTab('design');
+    setStudioStep('design');
     if (item === 'logo') {
       imageInput.current?.click();
       return;
@@ -301,7 +560,7 @@ export function MailSignaturesView() {
   function paletteClick(item: PaletteItem) {
     if (item === 'logo' ? hasLogo : item === 'divider' ? project!.showDivider : canvasBlocks.some(block => block.key === item)) {
       setMode('edit');
-      setRightTab('design');
+      setStudioStep('design');
       setSelection(item);
     } else {
       insertFromPalette(item, null);
@@ -359,9 +618,32 @@ export function MailSignaturesView() {
     element?.focus();
   }
 
-  // ---------- export ----------
+  // ---------- templates & export ----------
+
+  function applyDesignTemplate(tpl: DesignTemplate) {
+    update(tpl.patch);
+    setStatus(`Vorlage „${tpl.name}“ angewendet.`);
+  }
+
+  function fillSampleData() {
+    const isBiz = project!.profile === 'business';
+    update({
+      greeting: isBiz ? 'Mit freundlichen Grüßen' : 'Viele Grüße',
+      name: 'Max Mustermann',
+      role: isBiz ? 'Geschäftsführung' : '',
+      company: isBiz ? 'Musterstudio GmbH' : '',
+      address: isBiz ? 'Hauptstraße 12 · 80331 München' : 'München',
+      phone: '+49 89 123456-0',
+      email: isBiz ? 'max@musterstudio.de' : 'max.mustermann@beispiel.de',
+      website: isBiz ? 'https://www.musterstudio.de' : '',
+      ctaText: isBiz ? 'Termin vereinbaren' : '',
+      ctaUrl: isBiz ? 'https://www.musterstudio.de/kontakt' : '',
+    });
+    setStatus('Musterdaten eingefügt – einfach mit deinen eigenen Angaben überschreiben.');
+  }
 
   async function copy(formatted: boolean) {
+    let ok = false;
     try {
       if (formatted) {
         await navigator.clipboard.write([new ClipboardItem({
@@ -371,19 +653,69 @@ export function MailSignaturesView() {
       } else {
         await navigator.clipboard.writeText(output.plain);
       }
-      setStatus(formatted ? 'Formatierte Signatur kopiert.' : 'Klartext kopiert.');
+      ok = true;
     } catch {
-      setMode(formatted ? 'light' : 'plain');
-      setStatus('Markiere die Signatur in der Vorschau und kopiere sie manuell.');
-      window.setTimeout(() => {
-        if (!preview.current) return;
-        const range = document.createRange();
-        range.selectNodeContents(preview.current);
-        const selected = window.getSelection();
-        selected?.removeAllRanges();
-        selected?.addRange(range);
-        preview.current.scrollIntoView({ block: 'nearest' });
-      }, 50);
+      // Fallback unter macOS Desktop-App: nativer Rich-Text-Export in Zwischenablage via server.py
+      if (formatted) {
+        try {
+          const resp = await fetch('/api/signature-copy-rtf', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ html: output.html }),
+          });
+          if (resp.ok) ok = true;
+        } catch {
+          // weiter zum manuellen Fallback
+        }
+      }
+    }
+
+    if (ok) {
+      setCopiedFlag(formatted ? 'formatted' : 'plain');
+      window.setTimeout(() => setCopiedFlag(prev => (prev === (formatted ? 'formatted' : 'plain') ? null : prev)), 3500);
+      setStatus(formatted ? '✓ Formatierte Signatur kopiert! Jetzt im Mailprogramm mit ⌘V / Strg+V einfügen.' : '✓ Klartext kopiert!');
+      return;
+    }
+
+    setMode(formatted ? 'light' : 'plain');
+    setStatus('Markiere die Signatur in der Vorschau und kopiere sie mit ⌘C / Strg+C.');
+    window.setTimeout(() => {
+      if (!preview.current) return;
+      const range = document.createRange();
+      range.selectNodeContents(preview.current);
+      const selected = window.getSelection();
+      selected?.removeAllRanges();
+      selected?.addRange(range);
+      preview.current.scrollIntoView({ block: 'nearest' });
+    }, 50);
+  }
+
+  async function openInAppleMail() {
+    setBusy(true);
+    try {
+      const emlBlob = await createAppleMailSignature(project!);
+      const emlText = await emlBlob.text();
+      try {
+        const resp = await fetch('/api/signature-open-mail', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ eml: emlText, filename: `${fileName}.eml` }),
+        });
+        if (resp.ok) {
+          setCheckedSteps(prev => ({ ...prev, ['apple-0']: true }));
+          setStatus('✓ Direkt in Apple Mail geöffnet! Dort einmal reinklicken, ⌘A und ⌘C drücken.');
+          return;
+        }
+      } catch {
+        // Im reinen Browser-Modus ohne lokalen Server: normaler .eml-Download
+      }
+      downloadSignature(`${fileName}.eml`, emlBlob);
+      setCheckedSteps(prev => ({ ...prev, ['apple-0']: true }));
+      setStatus('Datei für Apple Mail heruntergeladen – doppelklicke die .eml-Datei zum Öffnen in Mail.');
+    } catch {
+      setStatus('Der Export ist fehlgeschlagen. Prüfe, ob die Grafik in der Vorschau angezeigt wird.');
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -746,7 +1078,7 @@ export function MailSignaturesView() {
   const zoomIndex = zoomSteps.indexOf(zoom);
 
   return (
-    <section className="flex h-[calc(100vh-68px)] flex-col overflow-y-auto bg-[#F5F5F7] lg:overflow-hidden" aria-labelledby="mail-signatures-title">
+    <section className="flex h-[calc(100vh-64px)] flex-col overflow-y-auto aurora-app-bg lg:overflow-hidden" aria-labelledby="mail-signatures-title">
       <h2 id="mail-signatures-title" className="sr-only">E-Mail-Signaturen</h2>
       <input ref={importInput} className="hidden" type="file" accept=".json,.html,.htm,.txt"
         onChange={event => {
@@ -763,7 +1095,7 @@ export function MailSignaturesView() {
       {/* ---------- Top toolbar: project & view ---------- */}
       <div className="z-20 flex min-h-[56px] flex-wrap items-center justify-between gap-2 border-b border-[#E8E8ED] bg-white px-3 py-1.5 shadow-sm">
         <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 inline-flex h-8 w-8 items-center justify-center rounded-xl bg-[#0071E3]/10 text-[#0071E3]" title="E-Mail-Signaturen">
+          <span className="mr-1 inline-flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-orange-500 text-white shadow-xs" title="E-Mail-Signaturen">
             <Mail size={16} aria-hidden="true" />
           </span>
           <label className="relative">
@@ -835,60 +1167,10 @@ export function MailSignaturesView() {
         </p>
       )}
 
-      {/* ---------- Workspace: content | design window | inspector ---------- */}
+      {/* ---------- Workspace: Dominant Live Preview | Guided 3-Step Studio ---------- */}
       <div className="flex flex-1 flex-col lg:flex-row lg:overflow-hidden">
-        {/* Left: building blocks and content */}
-        <aside className="order-2 flex flex-col gap-4 border-[#E8E8ED] bg-white p-3 lg:order-none lg:w-72 lg:shrink-0 lg:overflow-y-auto lg:border-r">
-          <div className="space-y-2">
-            <div className={sectionTitle}>Bausteine</div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {paletteItems.filter(entry => !entry.businessOnly || project.profile === 'business').map(({ item, label, icon: Icon }) => {
-                const used = item === 'logo' ? hasLogo : canvasBlocks.some(block => block.key === item && block.html);
-                return (
-                  <button
-                    key={item}
-                    type="button"
-                    draggable
-                    onDragStart={(event: DragEvent<HTMLButtonElement>) => {
-                      event.dataTransfer.effectAllowed = 'copy';
-                      event.dataTransfer.setData(PALETTE_MIME, item);
-                      event.dataTransfer.setData('text/plain', label);
-                    }}
-                    onClick={() => paletteClick(item)}
-                    className={`group relative flex cursor-grab flex-col items-center gap-1 rounded-xl border px-2 py-2.5 text-[11px] font-semibold transition active:cursor-grabbing ${activeSelection === item ? 'border-[#0071E3] bg-[#0071E3]/5 text-[#0071E3]' : 'border-gray-200 bg-[#FAFAFC] text-gray-700 hover:border-[#0071E3]/50 hover:bg-white'}`}
-                    title={used ? `${label} auswählen – oder an eine andere Stelle ziehen` : `${label} in die Signatur ziehen oder anklicken`}
-                  >
-                    <Icon size={18} className={used ? 'text-[#0071E3]' : 'text-gray-500 group-hover:text-[#0071E3]'} />
-                    {label}
-                    {used && <Check size={11} className="absolute right-1.5 top-1.5 text-emerald-600" aria-label="verwendet" />}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="px-1 text-[11px] text-gray-500">In die Signatur ziehen oder anklicken. Bilder kannst du direkt aus dem Finder auf die Signatur ziehen.</p>
-          </div>
-
-          <div className="space-y-2.5">
-            <div className={sectionTitle}>{project.profile === 'private' ? 'Angaben · privat' : 'Angaben · geschäftlich'}</div>
-            {textField('name')}
-            {project.profile === 'business' && (
-              <div className="grid grid-cols-2 gap-2">{(['role', 'company'] as const).map(key => textField(key))}</div>
-            )}
-            {textField('address')}
-            {(['phone', 'email', 'website', 'social'] as const).map(key => textField(key))}
-            <div className="space-y-1.5 rounded-xl border border-gray-200/70 bg-[#F5F5F7]/60 p-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-400">Aktions-Button (optional)</span>
-              {textField('ctaText')}
-              {textField('ctaUrl')}
-            </div>
-            {textField('greeting')}
-            {textField('note', true)}
-            {project.profile === 'business' && textField('legal', true)}
-          </div>
-        </aside>
-
-        {/* Center: dominant design window */}
-        <div className="relative order-1 flex min-h-[70vh] flex-1 flex-col bg-[#E5E5EA] lg:order-none lg:min-h-0">
+        {/* Left/Center: Large Live E-Mail Preview Canvas */}
+        <div className="relative flex min-h-[55vh] flex-1 flex-col bg-slate-200/75 lg:min-h-0">
           <SignatureCanvas
             key={project.id}
             project={project}
@@ -902,7 +1184,7 @@ export function MailSignaturesView() {
             previewRef={preview}
             onSelect={next => {
               setSelection(next);
-              if (next) setRightTab('design');
+              if (next) setStudioStep('design');
             }}
             onPlace={placeBlock}
             onPaletteDrop={insertFromPalette}
@@ -910,134 +1192,511 @@ export function MailSignaturesView() {
             onClear={clear}
             onReplaceImage={() => imageInput.current?.click()}
             onChangeText={(field, value) => update({ [field]: value }, `text-${field}`)}
-            onEditIdentity={() => focusField('name')}
+            onEditIdentity={() => {
+              setStudioStep('content');
+              window.setTimeout(() => focusField('name'), 40);
+            }}
             onImageWidth={changeImageWidth}
           />
 
           {status && (
-            <div role="status" className="pointer-events-none absolute left-1/2 top-4 z-20 max-w-[90%] -translate-x-1/2 rounded-2xl bg-gray-900/90 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur">
+            <div role="status" className="pointer-events-none absolute left-1/2 top-4 z-20 max-w-[90%] -translate-x-1/2 rounded-2xl bg-slate-900/92 px-4 py-2 text-xs font-medium text-white shadow-xl backdrop-blur">
               {status}
             </div>
           )}
 
-          {/* Floating view controls, like the page navigation in "Bearbeiten & Signieren" */}
-          <div className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-2xl border border-gray-200/80 bg-white/90 px-2.5 py-1.5 shadow-xl backdrop-blur-md">
-            <div className="flex rounded-xl bg-[#F5F5F7] p-0.5" role="group" aria-label="Bildschirmbreite">
-              <button type="button" className={segmentClass} aria-pressed={device === 'desktop'} title="Desktop-Ansicht"
+          {/* Floating view controls */}
+          <div className="absolute bottom-5 left-1/2 z-20 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-200/90 bg-white/92 px-3 py-1.5 shadow-lg backdrop-blur-md">
+            <div className="flex rounded-full bg-slate-100 p-0.5" role="group" aria-label="Bildschirmbreite">
+              <button type="button" className={`${segmentClass} rounded-full`} aria-pressed={device === 'desktop'} title="Desktop-Ansicht"
                 onClick={() => setDevice('desktop')}><Monitor size={14} /><span className="hidden sm:inline">Desktop</span></button>
-              <button type="button" className={segmentClass} aria-pressed={device === 'mobile'} title="Schmale Ansicht (Smartphone)"
+              <button type="button" className={`${segmentClass} rounded-full`} aria-pressed={device === 'mobile'} title="Schmale Ansicht (Smartphone)"
                 onClick={() => setDevice('mobile')}><Smartphone size={14} /><span className="hidden sm:inline">Mobil</span></button>
             </div>
-            <div className="h-4 w-px bg-gray-200" />
-            <button type="button" className="rounded-xl p-1 text-gray-700 hover:bg-gray-100 disabled:opacity-30" aria-label="Verkleinern"
-              disabled={zoomIndex <= 0} onClick={() => setZoom(zoomSteps[zoomIndex - 1])}><ZoomOut size={16} /></button>
-            <button type="button" className="w-11 text-center font-mono text-[11px] font-semibold text-gray-700" title="Auf 100 % zurücksetzen"
+            <div className="h-4 w-px bg-slate-200" />
+            <button type="button" className="rounded-full p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-30 cursor-pointer" aria-label="Verkleinern"
+              disabled={zoomIndex <= 0} onClick={() => setZoom(zoomSteps[zoomIndex - 1])}><ZoomOut size={15} /></button>
+            <button type="button" className="w-10 text-center font-mono text-[11px] font-semibold text-slate-700 cursor-pointer" title="Auf 100 % zurücksetzen"
               onClick={() => setZoom(1)}>{Math.round(zoom * 100)}%</button>
-            <button type="button" className="rounded-xl p-1 text-gray-700 hover:bg-gray-100 disabled:opacity-30" aria-label="Vergrößern"
-              disabled={zoomIndex >= zoomSteps.length - 1} onClick={() => setZoom(zoomSteps[zoomIndex + 1])}><ZoomIn size={16} /></button>
+            <button type="button" className="rounded-full p-1 text-slate-700 hover:bg-slate-100 disabled:opacity-30 cursor-pointer" aria-label="Vergrößern"
+              disabled={zoomIndex >= zoomSteps.length - 1} onClick={() => setZoom(zoomSteps[zoomIndex + 1])}><ZoomIn size={15} /></button>
           </div>
+
           {mode === 'edit' && (
-            <p className="pointer-events-none absolute left-4 top-3 hidden max-w-[260px] text-[11px] leading-snug text-gray-500 xl:block">
-              Ziehen zum Anordnen · Doppelklick zum Bearbeiten · blaue Ecke ziehen für die Bildgröße · ⌘Z rückgängig
+            <p className="pointer-events-none absolute left-4 top-3 hidden max-w-[290px] text-[11px] leading-snug text-slate-500 xl:block">
+              Klicke auf Elemente zum Bearbeiten · Bilder direkt aus dem Finder hierher ziehen
             </p>
           )}
         </div>
 
-        {/* Right: inspector and output */}
-        <aside className="order-3 flex flex-col border-[#E8E8ED] bg-white lg:w-80 lg:shrink-0 lg:overflow-hidden lg:border-l">
-          <div className="flex gap-1 border-b border-[#E8E8ED] p-2">
-            <div className="flex flex-1 rounded-xl bg-[#F5F5F7] p-0.5" role="tablist" aria-label="Seitenleiste">
-              <button type="button" role="tab" aria-selected={rightTab === 'design'} aria-pressed={rightTab === 'design'} className={segmentClass}
-                onClick={() => setRightTab('design')}><Palette size={14} /> Gestalten</button>
-              <button type="button" role="tab" aria-selected={rightTab === 'export'} aria-pressed={rightTab === 'export'} className={segmentClass}
-                onClick={() => setRightTab('export')}><Send size={14} /> Einrichten</button>
+        {/* Right: Guided 3-Step Studio Panel */}
+        <aside className="flex flex-col border-t border-slate-200/80 bg-white lg:w-[410px] lg:shrink-0 lg:overflow-hidden lg:border-l lg:border-t-0">
+          {/* 3-Step Guided Stepper */}
+          <div className="border-b border-slate-200/80 bg-slate-50/70 p-2.5">
+            <div className="grid grid-cols-3 gap-1 rounded-2xl bg-slate-900/[0.05] p-1" role="tablist" aria-label="Schritte">
+              {([
+                { id: 'content', num: '1', label: 'Vorlage & Daten' },
+                { id: 'design', num: '2', label: 'Design' },
+                { id: 'setup', num: '3', label: 'Einrichten' },
+              ] as const).map(item => {
+                const active = studioStep === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setStudioStep(item.id)}
+                    className={`flex items-center justify-center gap-1.5 rounded-xl px-2 py-2 text-xs font-semibold transition cursor-pointer ${
+                      active
+                        ? 'bg-white text-amber-700 shadow-sm ring-1 ring-amber-200'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    <span className={`inline-flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${
+                      active ? 'bg-amber-500 text-white' : 'bg-slate-200 text-slate-600'
+                    }`}>
+                      {item.num}
+                    </span>
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
-          <div className="flex-1 space-y-5 p-3 lg:overflow-y-auto">
-            {rightTab === 'design' ? (
+
+          <div className="flex-1 space-y-5 p-4 lg:overflow-y-auto">
+            {/* ==================== SCHRITT 1: VORLAGE & DATEN ==================== */}
+            {studioStep === 'content' && (
               <>
-                <div className="space-y-2.5">
-                  <div className={sectionTitle}>{selectionLabel}</div>
-                  {inspector()}
+                {/* 6 Fertige Design-Vorlagen */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className={sectionTitle}>Design-Vorlage wählen (1 Klick)</span>
+                    {!project.name.trim() && (
+                      <button
+                        type="button"
+                        onClick={fillSampleData}
+                        className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2 py-1 text-[11px] font-semibold text-amber-700 hover:bg-amber-100 border border-amber-200/80 transition cursor-pointer"
+                      >
+                        <Wand2 size={12} />
+                        <span>Musterdaten testen</span>
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    {DESIGN_TEMPLATES.map(tpl => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => applyDesignTemplate(tpl)}
+                        className="group rounded-2xl border border-slate-200 bg-white p-2.5 text-left transition hover:border-amber-400 hover:shadow-xs cursor-pointer"
+                      >
+                        <div className={`mb-2 h-1.5 w-10 rounded-full bg-gradient-to-r ${tpl.bar}`} />
+                        <div className="text-xs font-bold text-slate-900 group-hover:text-amber-700 transition">{tpl.name}</div>
+                        <div className="text-[10px] text-slate-500 mt-0.5">{tpl.tagline}</div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
-                <div className="space-y-2.5 border-t border-gray-100 pt-4">
-                  <div className={sectionTitle}>Gesamtes Design</div>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-semibold text-gray-500">Standardschrift</span>
-                    <select className={inputClass} value={project.font} style={{ fontFamily: signatureFonts[project.font] }}
-                      onChange={event => update({ font: event.currentTarget.value as SignatureProject['font'] })}>
-                      {Object.keys(signatureFonts).map(font => <option key={font}>{font}</option>)}
-                    </select>
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-semibold text-gray-500">Zeilenabstand</span>
-                    <select className={inputClass} value={project.spacing ?? 'normal'}
-                      onChange={event => update({ spacing: event.currentTarget.value as SpacingStyle })}>
-                      <option value="compact">Kompakt (knapper Raum)</option>
-                      <option value="normal">Standard (harmonisch)</option>
-                      <option value="relaxed">Luftig (moderner Freiraum)</option>
-                    </select>
-                  </label>
-                  <div className="space-y-1">
-                    <span className="text-[11px] font-semibold text-gray-500">Akzentfarbe (Name, Trennstrich & Links)</span>
+
+                {/* Privat / Geschäftlich + Logo/Foto Upload */}
+                <div className="grid grid-cols-2 gap-2 border-t border-slate-100 pt-4">
+                  <div className="flex rounded-xl bg-slate-100 p-0.5" role="group" aria-label="Profil">
+                    {(['private', 'business'] as const).map(p => (
+                      <button
+                        key={p}
+                        type="button"
+                        onClick={() => update({ profile: p })}
+                        className={`flex-1 rounded-lg py-1.5 text-xs font-semibold transition cursor-pointer ${
+                          project.profile === p ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                        }`}
+                      >
+                        {p === 'private' ? 'Privat' : 'Geschäftlich'}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => imageInput.current?.click()}
+                    className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-amber-300 bg-amber-50/60 px-2.5 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100/70 transition cursor-pointer"
+                  >
+                    <ImagePlus size={14} />
+                    <span>{hasLogo ? 'Logo / Foto ändern' : 'Logo / Foto laden'}</span>
+                  </button>
+                </div>
+
+                {/* Angaben */}
+                <div className="space-y-2.5 border-t border-slate-100 pt-4">
+                  <div className={sectionTitle}>Deine Angaben</div>
+                  {textField('name')}
+                  {project.profile === 'business' && (
+                    <div className="grid grid-cols-2 gap-2">{(['role', 'company'] as const).map(key => textField(key))}</div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    {textField('phone')}
+                    {textField('email')}
+                  </div>
+                  {textField('website')}
+                  {textField('address')}
+                  {textField('greeting')}
+
+                  <div className="space-y-1.5 rounded-2xl border border-slate-200/80 bg-slate-50/70 p-2.5">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Aktions-Button (optional, z. B. „Termin buchen“)</span>
+                    <div className="grid grid-cols-2 gap-2">
+                      {textField('ctaText')}
+                      {textField('ctaUrl')}
+                    </div>
+                  </div>
+
+                  {textField('social')}
+                  {textField('note', true)}
+                  {project.profile === 'business' && textField('legal', true)}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setStudioStep('design')}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-amber-500 hover:bg-amber-600 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                >
+                  <span>Weiter zu Schritt 2: Design &amp; Feinschliff</span>
+                  <ArrowRight size={14} />
+                </button>
+              </>
+            )}
+
+            {/* ==================== SCHRITT 2: DESIGN & FEINSCHLIFF ==================== */}
+            {studioStep === 'design' && (
+              <>
+                <div className="space-y-3">
+                  <div className={sectionTitle}>Farben, Schrift &amp; Stil</div>
+                  <div className="space-y-1.5">
+                    <span className="text-[11px] font-semibold text-slate-500">Akzentfarbe (Name, Trennstrich, Button &amp; Links)</span>
                     <div className="flex flex-wrap items-center gap-1.5">
                       {accentSwatches.map(color => (
                         <button key={color} type="button" aria-label={`Akzentfarbe ${color}`} aria-pressed={project.color.toLowerCase() === color.toLowerCase()}
-                          className="h-6 w-6 rounded-full border-2 border-white shadow ring-1 ring-gray-200 transition hover:scale-110 aria-pressed:ring-2 aria-pressed:ring-[#0071E3]"
+                          className="h-7 w-7 rounded-full border-2 border-white shadow-xs ring-1 ring-slate-200 transition hover:scale-110 aria-pressed:ring-2 aria-pressed:ring-amber-500 cursor-pointer"
                           style={{ backgroundColor: color }} onClick={() => update({ color })} />
                       ))}
-                      <input type="color" aria-label="Eigene Akzentfarbe" className="h-7 w-9 cursor-pointer rounded-lg border border-gray-200 bg-white p-0.5"
+                      <input type="color" aria-label="Eigene Akzentfarbe" className="h-7 w-9 cursor-pointer rounded-lg border border-slate-200 bg-white p-0.5"
                         value={project.color} onChange={event => update({ color: event.currentTarget.value }, 'color-accent')} />
                     </div>
                   </div>
+
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-500">Schriftart</span>
+                      <select className={inputClass} value={project.font} style={{ fontFamily: signatureFonts[project.font] }}
+                        onChange={event => update({ font: event.currentTarget.value as SignatureProject['font'] })}>
+                        {Object.keys(signatureFonts).map(font => <option key={font}>{font}</option>)}
+                      </select>
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-semibold text-slate-500">Abstand</span>
+                      <select className={inputClass} value={project.spacing ?? 'normal'}
+                        onChange={event => update({ spacing: event.currentTarget.value as SpacingStyle })}>
+                        <option value="compact">Kompakt</option>
+                        <option value="normal">Standard</option>
+                        <option value="relaxed">Luftig</option>
+                      </select>
+                    </label>
+                  </div>
+
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-slate-500">Kontaktdaten-Kennzeichnung</span>
+                    <select className={inputClass} value={project.contactLabels ?? 'text'}
+                      onChange={event => update({ contactLabels: event.currentTarget.value as ContactLabelStyle })}>
+                      <option value="icon">Moderne Symbole (☎ ✉ 🌐)</option>
+                      <option value="text">Ausgeschrieben (Telefon:, E-Mail:)</option>
+                      <option value="compact">Kurzform (T:, E:, W:)</option>
+                      <option value="none">Minimal (nur Werte)</option>
+                    </select>
+                  </label>
+
+                  <div className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50/70 px-3 py-2">
+                    <span className="text-xs font-semibold text-slate-700">Horizontale Trennlinie</span>
+                    <button
+                      type="button"
+                      onClick={() => update({ showDivider: !project.showDivider })}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                        project.showDivider ? 'bg-amber-500 text-white' : 'bg-white border border-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {project.showDivider ? 'Aktiv' : 'Aus'}
+                    </button>
+                  </div>
+
                   {hasLogo && (
-                    <div className="space-y-1">
-                      <span className="text-[11px] font-semibold text-gray-500">Anordnung</span>
+                    <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50/60 p-3">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">Logo / Foto &amp; Trennbalken</span>
                       {layoutSwitch()}
                       {project.layout === 'columns' && columnDividerControls(project)}
+                      <div className="grid grid-cols-3 gap-1 pt-1">
+                        {([
+                          { value: 'square', label: 'Eckig' },
+                          { value: 'rounded', label: 'Abgerundet' },
+                          { value: 'circle', label: 'Kreis' },
+                        ] as const).map(opt => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            onClick={() => update({ imageShape: opt.value })}
+                            className={`rounded-lg py-1.5 text-[11px] font-semibold border transition cursor-pointer ${
+                              (project.imageShape ?? 'square') === opt.value
+                                ? 'border-amber-500 bg-amber-50 text-amber-800'
+                                : 'border-slate-200 bg-white text-slate-600'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   )}
                 </div>
-              </>
-            ) : (
-              <div className="space-y-3">
-                <div className={sectionTitle}>Im Mailprogramm einrichten</div>
-                <select className={inputClass} aria-label="Mailprogramm" value={client} onChange={event => setClient(event.currentTarget.value as keyof typeof clients)}>
-                  {clientGroups.map(group => (
-                    <optgroup key={group.group} label={group.group}>
-                      {group.items.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
-                    </optgroup>
-                  ))}
-                </select>
-                <p className="rounded-xl bg-[#F5F5F7] p-3 text-xs leading-relaxed text-gray-700">{instructions[client]}</p>
-                <div className="flex flex-col gap-2">
-                  {client === 'apple' && <button type="button" className={primaryClass}
-                    disabled={busy || (!output.plain && !hasGraphics)}
-                    onClick={() => void downloadAppleMail()}><Download size={14} /> Für Apple Mail laden (.eml)</button>}
-                  {client !== 'mobile' && (client !== 'apple' || (!project.image && !project.textArt)) && <button type="button"
-                    className={client === 'apple' || client === 'thunderbird' ? secondaryClass : primaryClass} disabled={!output.plain && !hasGraphics}
-                    onClick={() => void copy(true)}><Copy size={14} /> Formatiert kopieren</button>}
-                  <button type="button" className={client === 'mobile' ? primaryClass : secondaryClass} disabled={!output.plain} onClick={() => void copy(false)}>Klartext kopieren</button>
-                  {client !== 'mobile' && <button type="button" className={client === 'thunderbird' ? primaryClass : secondaryClass} onClick={() => downloadSignature(
-                    `${fileName}.html`,
-                    new Blob([`<!doctype html><html lang="de"><meta charset="utf-8"><title>Signatur</title><body>${output.html}</body></html>`], { type: 'text/html;charset=utf-8' }),
-                  )}>HTML laden</button>}
-                  <button type="button" className={secondaryClass} disabled={!output.plain} onClick={() => downloadSignature(
-                    `${fileName}.txt`, new Blob([output.plain], { type: 'text/plain;charset=utf-8' }),
-                  )}>Textdatei laden</button>
-                  {project.image && <button type="button" className={secondaryClass} disabled={busy} onClick={() => void downloadImage()}>
-                    Grafik laden ({project.imageWidth} px)
-                  </button>}
+
+                {/* Bausteine & TextArt */}
+                <div className="space-y-2 border-t border-slate-100 pt-4">
+                  <div className={sectionTitle}>Bausteine &amp; Extras</div>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {paletteItems.filter(entry => !entry.businessOnly || project.profile === 'business').map(({ item, label, icon: Icon }) => {
+                      const used = item === 'logo' ? hasLogo : canvasBlocks.some(block => block.key === item && block.html);
+                      return (
+                        <button
+                          key={item}
+                          type="button"
+                          draggable
+                          onDragStart={(event: DragEvent<HTMLButtonElement>) => {
+                            event.dataTransfer.effectAllowed = 'copy';
+                            event.dataTransfer.setData(PALETTE_MIME, item);
+                            event.dataTransfer.setData('text/plain', label);
+                          }}
+                          onClick={() => paletteClick(item)}
+                          className={`group relative flex cursor-pointer flex-col items-center gap-1 rounded-xl border px-2 py-2 text-[10px] font-semibold transition ${
+                            activeSelection === item
+                              ? 'border-amber-500 bg-amber-50 text-amber-800'
+                              : 'border-slate-200 bg-slate-50/60 text-slate-700 hover:border-amber-300 hover:bg-white'
+                          }`}
+                        >
+                          <Icon size={15} className={used ? 'text-amber-600' : 'text-slate-500'} />
+                          <span className="truncate max-w-full">{label}</span>
+                          {used && <Check size={10} className="absolute right-1.5 top-1.5 text-emerald-600" />}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-                {client === 'apple' && !project.image && httpsUrl(project.imageUrl) && (
-                  <p className="text-[11px] text-gray-500">Lade die Grafik als Datei hoch, damit sie beim Apple-Mail-Export eingebettet wird.</p>
+
+                {/* Einzelauswahl-Inspektor (wenn ein Element im Canvas gewählt wurde) */}
+                {activeSelection && (
+                  <div className="space-y-2.5 border-t border-slate-100 pt-4">
+                    <div className={sectionTitle}>Ausgewählt: {selectionLabel}</div>
+                    {inspector()}
+                  </div>
                 )}
-                {hasGraphics && client !== 'mobile' && client !== 'apple' && (
-                  <p className="text-[11px] text-gray-500">Prüfe die Grafik mit einer Testmail. Je nach Mailprogramm kannst du sie separat im Signatur-Editor einsetzen.</p>
-                )}
-                <p className="text-[11px] text-gray-500">Entwürfe werden automatisch in diesem Browser gespeichert. Mit „Projekt sichern“ erhältst du eine Datei zum Weitergeben oder Wiederherstellen.</p>
-              </div>
+
+                <button
+                  type="button"
+                  onClick={() => setStudioStep('setup')}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                >
+                  <span>Weiter zu Schritt 3: Im Mailprogramm einrichten</span>
+                  <ArrowRight size={14} />
+                </button>
+              </>
             )}
+
+            {/* ==================== SCHRITT 3: EINRICHTUNGS-ASSISTENT ==================== */}
+            {studioStep === 'setup' && (() => {
+              const guide = clientGuides[client];
+              return (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <div className={sectionTitle}>1. Welches Mailprogramm nutzt du?</div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {QUICK_CLIENTS.map(item => (
+                        <button
+                          key={item.key}
+                          type="button"
+                          onClick={() => setClient(item.key)}
+                          className={`rounded-xl px-2.5 py-1.5 text-xs font-semibold border transition cursor-pointer ${
+                            client === item.key
+                              ? 'border-amber-500 bg-amber-500 text-white shadow-xs'
+                              : 'border-slate-200 bg-white text-slate-700 hover:border-amber-300 hover:bg-amber-50'
+                          }`}
+                        >
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                    <select className={inputClass} aria-label="Alle Mailprogramme & Webmailer" value={client} onChange={event => setClient(event.currentTarget.value as keyof typeof clients)}>
+                      {clientGroups.map(group => (
+                        <optgroup key={group.group} label={group.group}>
+                          {group.items.map(item => <option key={item.key} value={item.key}>{item.label}</option>)}
+                        </optgroup>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* 1-Klick-Aktionen */}
+                  <div className="space-y-2 rounded-2xl border border-emerald-200/90 bg-emerald-50/50 p-3.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wider text-emerald-800">2. Signatur übernehmen (1 Klick)</div>
+
+                    {client === 'apple' && (
+                      <button
+                        type="button"
+                        disabled={busy || (!output.plain && !hasGraphics)}
+                        onClick={() => void openInAppleMail()}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-700 hover:to-blue-700 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition disabled:opacity-50 cursor-pointer"
+                      >
+                        <Mail size={15} />
+                        <span>Direkt in Apple Mail öffnen (.eml)</span>
+                      </button>
+                    )}
+
+                    {client === 'thunderbird' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadSignature(
+                            `${fileName}.html`,
+                            new Blob([`<!doctype html><html lang="de"><meta charset="utf-8"><title>Signatur</title><body>${output.html}</body></html>`], { type: 'text/html;charset=utf-8' }),
+                          );
+                          setCheckedSteps(prev => ({ ...prev, ['thunderbird-0']: true }));
+                          setStatus('✓ HTML-Signaturdatei heruntergeladen.');
+                        }}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl bg-sky-600 hover:bg-sky-700 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                      >
+                        <Download size={15} />
+                        <span>HTML-Signaturdatei laden</span>
+                      </button>
+                    )}
+
+                    {client !== 'mobile' && (
+                      <button
+                        type="button"
+                        disabled={!output.plain && !hasGraphics}
+                        onClick={() => {
+                          void copy(true);
+                          if (client !== 'apple' && client !== 'thunderbird') {
+                            setCheckedSteps(prev => ({ ...prev, [`${client}-0`]: true }));
+                          }
+                        }}
+                        className={`w-full flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold transition disabled:opacity-50 cursor-pointer ${
+                          copiedFlag === 'formatted'
+                            ? 'bg-emerald-600 text-white shadow-sm'
+                            : client === 'apple' || client === 'thunderbird'
+                            ? 'bg-white border border-slate-200 text-slate-800 hover:bg-slate-100'
+                            : 'bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm'
+                        }`}
+                      >
+                        {copiedFlag === 'formatted' ? <CheckCircle2 size={15} /> : <Copy size={15} />}
+                        <span>{copiedFlag === 'formatted' ? 'In Zwischenablage kopiert!' : 'Signatur formatiert kopieren'}</span>
+                      </button>
+                    )}
+
+                    {client === 'mobile' && (
+                      <button
+                        type="button"
+                        disabled={!output.plain}
+                        onClick={() => {
+                          void copy(false);
+                          setCheckedSteps(prev => ({ ...prev, ['mobile-0']: true }));
+                        }}
+                        className="w-full flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-4 py-2.5 text-xs font-semibold text-white shadow-sm transition cursor-pointer"
+                      >
+                        {copiedFlag === 'plain' ? <CheckCircle2 size={15} /> : <Copy size={15} />}
+                        <span>{copiedFlag === 'plain' ? 'Kopiert!' : 'Signatur kopieren'}</span>
+                      </button>
+                    )}
+
+                    {guide.webUrl && (
+                      <a
+                        href={guide.webUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-emerald-300 bg-white px-3 py-2 text-xs font-semibold text-emerald-800 hover:bg-emerald-50 transition"
+                      >
+                        <ExternalLink size={13} />
+                        <span>{guide.webLabel || 'Webmail öffnen'}</span>
+                      </a>
+                    )}
+                  </div>
+
+                  {/* Abhakbare Schritt-für-Schritt-Checkliste */}
+                  <div className="space-y-2">
+                    <div className={sectionTitle}>3. Schritt-für-Schritt (zum Abhaken)</div>
+                    <ol className="space-y-2">
+                      {guide.steps.map((stepText, idx) => {
+                        const key = `${client}-${idx}`;
+                        const done = Boolean(checkedSteps[key]);
+                        return (
+                          <li key={key}>
+                            <button
+                              type="button"
+                              onClick={() => setCheckedSteps(prev => ({ ...prev, [key]: !prev[key] }))}
+                              className={`w-full flex items-start gap-2.5 rounded-xl border p-2.5 text-left text-xs leading-relaxed transition cursor-pointer ${
+                                done
+                                  ? 'border-emerald-200 bg-emerald-50/60 text-slate-500 line-through'
+                                  : 'border-slate-200 bg-white text-slate-800 hover:border-amber-300'
+                              }`}
+                            >
+                              <span className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${
+                                done ? 'bg-emerald-500 text-white' : 'bg-amber-100 text-amber-800'
+                              }`}>
+                                {done ? <Check size={12} /> : idx + 1}
+                              </span>
+                              <span>{stepText}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ol>
+                  </div>
+
+                  {/* Wichtige Stolperfalle / Tipp */}
+                  <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50/80 p-3 text-xs leading-relaxed text-amber-950">
+                    <Info size={16} className="mt-0.5 shrink-0 text-amber-600" />
+                    <div>
+                      <span className="font-bold">Wichtiger Hinweis: </span>
+                      {guide.tip}
+                    </div>
+                  </div>
+
+                  {/* Weitere Export-Optionen (eingeklappt/kompakt) */}
+                  <details className="rounded-xl border border-slate-200 bg-slate-50/70 p-2.5 text-xs">
+                    <summary className="cursor-pointer font-semibold text-slate-600 select-none">Weitere Export-Dateien (HTML, Text, Grafik)</summary>
+                    <div className="mt-2.5 flex flex-wrap gap-1.5">
+                      {client === 'apple' && (
+                        <button type="button" className={secondaryClass} disabled={busy} onClick={() => void downloadAppleMail()}>
+                          .eml herunterladen
+                        </button>
+                      )}
+                      <button type="button" className={secondaryClass} disabled={!output.plain} onClick={() => void copy(false)}>
+                        Klartext kopieren
+                      </button>
+                      <button type="button" className={secondaryClass} onClick={() => downloadSignature(
+                        `${fileName}.html`,
+                        new Blob([`<!doctype html><html lang="de"><meta charset="utf-8"><title>Signatur</title><body>${output.html}</body></html>`], { type: 'text/html;charset=utf-8' }),
+                      )}>
+                        HTML laden
+                      </button>
+                      <button type="button" className={secondaryClass} disabled={!output.plain} onClick={() => downloadSignature(
+                        `${fileName}.txt`, new Blob([output.plain], { type: 'text/plain;charset=utf-8' }),
+                      )}>
+                        Textdatei laden
+                      </button>
+                      {project.image && (
+                        <button type="button" className={secondaryClass} disabled={busy} onClick={() => void downloadImage()}>
+                          Grafik laden ({project.imageWidth} px)
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                </div>
+              );
+            })()}
           </div>
         </aside>
       </div>

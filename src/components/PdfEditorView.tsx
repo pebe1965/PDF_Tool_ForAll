@@ -119,6 +119,7 @@ interface PdfEditorViewProps {
   onOpenToolsTab?: () => void;
   onOpenMailSignatures?: () => void;
   onOpenImages?: () => void;
+  onSmartRouteFiles?: (files: File[]) => boolean;
   isActive?: boolean;
   onGoHome?: () => void;
   isHomeView?: boolean;
@@ -145,6 +146,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   onOpenToolsTab,
   onOpenMailSignatures,
   onOpenImages,
+  onSmartRouteFiles,
   isActive = true,
   onGoHome,
   isHomeView = false,
@@ -1905,6 +1907,53 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     });
   };
 
+  const [isHomeDragOver, setIsHomeDragOver] = useState(false);
+  const [pageThumbnails, setPageThumbnails] = useState<Record<number, string>>({});
+
+  // Echte Seiten-Miniaturen (Thumbnails) im Hintergrund erzeugen
+  useEffect(() => {
+    if (!pdfDoc || numPages === 0) {
+      setPageThumbnails({});
+      return;
+    }
+    let cancelled = false;
+    setPageThumbnails({});
+    const maxThumbs = Math.min(numPages, 40);
+    (async () => {
+      for (let p = 1; p <= maxThumbs; p++) {
+        if (cancelled) return;
+        try {
+          const page = await pdfDoc.getPage(p);
+          if (cancelled) return;
+          const vp = page.getViewport({ scale: 0.22 });
+          const c = document.createElement('canvas');
+          c.width = Math.max(1, Math.round(vp.width));
+          c.height = Math.max(1, Math.round(vp.height));
+          const ctx = c.getContext('2d');
+          if (!ctx) continue;
+          await page.render({ canvasContext: ctx, viewport: vp }).promise;
+          if (cancelled) return;
+          const url = c.toDataURL('image/jpeg', 0.72);
+          setPageThumbnails((prev) => ({ ...prev, [p]: url }));
+        } catch {
+          // Thumbnail-Fehler ignorieren, Fallback-Icon bleibt sichtbar
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [pdfDoc, numPages]);
+
+  const handleSmartFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
+    if (onSmartRouteFiles && onSmartRouteFiles(files)) {
+      return;
+    }
+    await handleFileChange(files[0]);
+  };
+
   // Dropzone drag events
   const handleDragOver = (e: React.DragEvent) => {
     e.preventDefault();
@@ -1912,9 +1961,9 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
-    const droppedFile = e.dataTransfer.files[0];
-    if (droppedFile) {
-      handleFileChange(droppedFile);
+    setIsHomeDragOver(false);
+    if (e.dataTransfer.files?.length) {
+      void handleSmartFiles(e.dataTransfer.files);
     }
   };
 
@@ -1942,214 +1991,381 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-68px)] overflow-hidden bg-[#F5F5F7]">
+    <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden aurora-app-bg">
       {/* Zentraler Dateiauswahldialog (immer gemountet, damit er aus allen Ansichten funktioniert) */}
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,.pdftool,application/pdf,application/json,*"
+        multiple
+        accept=".pdf,.pdftool,.xml,application/pdf,application/json,image/*,*"
         className="hidden"
         onClick={(e) => e.stopPropagation()}
         onChange={async (e) => {
-          if (e.target.files?.[0]) {
-            await handleFileChange(e.target.files[0]);
+          if (e.target.files?.length) {
+            await handleSmartFiles(e.target.files);
           }
           e.target.value = '';
         }}
       />
 
-      {isHomeView || !file ? (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 overflow-y-auto">
-          {/* Active Workspace Document Banner */}
-          {file && (
-            <div className="w-full max-w-5xl mb-6 p-4 bg-white border border-[#0071E3]/40 rounded-2xl shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0071E3] flex items-center justify-center shrink-0">
-                  <FileText size={20} />
+      {isHomeView ? (
+        <div
+          className="flex-1 flex flex-col items-center p-5 sm:p-8 overflow-y-auto"
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isHomeDragOver) setIsHomeDragOver(true);
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) setIsHomeDragOver(false);
+          }}
+          onDrop={handleDrop}
+        >
+          <div className="w-full max-w-5xl my-auto space-y-5">
+            {/* Active Workspace Document Banner */}
+            {file && (
+              <div className="p-4 bg-white/95 backdrop-blur border border-sky-200/90 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center shrink-0 shadow-sm shadow-sky-500/20">
+                    <FileText size={19} />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">
+                      Weiterarbeiten: „{documentTitle}.pdf“
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {numPages} {numPages === 1 ? 'Seite' : 'Seiten'} • {annotations.length} bearbeitbare Elemente
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <div className="text-xs font-bold text-gray-900">
-                    Aktives Arbeitsdokument im Editor: „{documentTitle}.pdf“
-                  </div>
-                  <div className="text-[11px] text-gray-500">
-                    {numPages} {numPages === 1 ? 'Seite' : 'Seiten'} • {annotations.length} bearbeitbare Elemente
-                  </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={handleCloseDocument}
+                    className="px-3 py-1.5 rounded-xl text-xs text-slate-600 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                    title="Dokument schließen (Stand bleibt im Verlauf gesichert)"
+                  >
+                    Schließen
+                  </button>
+                  <button
+                    onClick={onGoToEditor}
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm shadow-sky-600/20 transition cursor-pointer"
+                  >
+                    Im Editor öffnen →
+                  </button>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleCloseDocument}
-                  className="px-3 py-1.5 rounded-xl text-xs text-gray-600 hover:text-red-600 hover:bg-gray-100 transition cursor-pointer"
-                  title="Dokument schließen (Stand bleibt im Verlauf gesichert)"
-                >
-                  Dokument schließen
-                </button>
-                <button
-                  onClick={onGoToEditor}
-                  className="px-4 py-1.5 rounded-xl bg-[#0071E3] hover:bg-[#0077ED] text-white text-xs font-semibold shadow-sm transition cursor-pointer"
-                >
-                  Jetzt weiterbearbeiten
-                </button>
-              </div>
-            </div>
-          )}
+            )}
 
-          {/* Resume Saved Draft Banner */}
-          {!file && savedDraft && (
-            <div className="w-full max-w-5xl mb-6 p-4 bg-white border border-blue-200 rounded-2xl shadow-md flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-[#0071E3] flex items-center justify-center shrink-0">
-                  <History size={20} />
+            {/* Resume Saved Draft Banner */}
+            {!file && savedDraft && (
+              <div className="p-4 bg-white/95 backdrop-blur border border-sky-200/90 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <History size={19} />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">
+                      Letzten Entwurf fortsetzen: „{savedDraft.documentTitle}.pdf“
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      Automatisch gesichert ({savedDraft.annotations?.length || 0} Elemente, Seite {savedDraft.currentPage})
+                    </div>
+                  </div>
                 </div>
-                <div>
-                  <div className="text-xs font-bold text-gray-900">
-                    Letztes Arbeitsdokument fortsetzen: „{savedDraft.documentTitle}.pdf“
-                  </div>
-                  <div className="text-[11px] text-gray-500">
-                    Automatisch gespeichert ({savedDraft.annotations?.length || 0} bearbeitbare Elemente, Seite {savedDraft.currentPage})
-                  </div>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => {
+                      clearWorkspaceDraft();
+                      setSavedDraft(null);
+                    }}
+                    className="px-3 py-1.5 rounded-xl text-xs text-slate-500 hover:bg-slate-100 transition cursor-pointer"
+                  >
+                    Verwerfen
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await handleRestoreDraft();
+                      onGoToEditor?.();
+                    }}
+                    className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+                  >
+                    Jetzt weiterbearbeiten →
+                  </button>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+            )}
+
+            {/* Bento Hero Row: Smart Drop Zone (2 cols) + Blank A4 Document (1 col) */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+              <div
+                onClick={() => fileInputRef.current?.click()}
+                className={`lg:col-span-2 relative overflow-hidden rounded-3xl p-6 sm:p-7 border-2 border-dashed transition-all cursor-pointer group shadow-sm hover:shadow-md ${
+                  isHomeDragOver
+                    ? 'border-sky-500 bg-sky-50/90 scale-[1.01]'
+                    : 'border-sky-300/90 bg-gradient-to-br from-sky-50/90 via-white to-indigo-50/70 hover:border-sky-500'
+                }`}
+              >
+                <div className="flex flex-col sm:flex-row items-start sm:items-center gap-5">
+                  <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shadow-lg shadow-sky-500/25 shrink-0 group-hover:scale-105 transition">
+                    <Upload size={26} />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-sky-700 bg-sky-100/80 px-2.5 py-0.5 rounded-full mb-1.5">
+                      <Sparkles size={11} />
+                      <span>Intelligente Datei-Erkennung</span>
+                    </div>
+                    <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+                      Datei einfach hierher ziehen oder auswählen
+                    </h2>
+                    <p className="text-xs text-slate-600 mt-1 leading-relaxed">
+                      <strong>1 PDF / .pdftool</strong> → Editor · <strong>Mehrere Dateien</strong> → Zusammenführen · <strong>Foto</strong> → Bilder schützen · <strong>XML</strong> → E-Rechnung
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      fileInputRef.current?.click();
+                    }}
+                    className="w-full sm:w-auto px-5 py-2.5 bg-gradient-to-r from-sky-600 to-blue-600 hover:from-sky-700 hover:to-blue-700 text-white text-xs font-semibold rounded-xl shadow-md shadow-sky-600/20 transition whitespace-nowrap cursor-pointer"
+                  >
+                    Datei wählen
+                  </button>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await handleCreateNewBlankPdf();
+                  onGoToEditor?.();
+                }}
+                className="p-6 bg-white rounded-3xl border border-slate-200/90 hover:border-emerald-400 hover:-translate-y-0.5 transition-all flex flex-col justify-between text-left shadow-sm hover:shadow-md group cursor-pointer"
+              >
+                <div className="flex items-start justify-between w-full">
+                  <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-md shadow-emerald-500/20 group-hover:scale-105 transition">
+                    <FilePlus size={22} />
+                  </div>
+                  <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200/70 px-2.5 py-0.5 rounded-full">
+                    DIN A4 · Stift
+                  </span>
+                </div>
+                <div className="mt-4">
+                  <h2 className="text-sm font-bold text-slate-900">Neues leeres Dokument</h2>
+                  <p className="text-xs text-slate-500 mt-1">
+                    Brief, Protokoll oder Notizblatt mit Apple Pencil, Lineaturen &amp; Formen.
+                  </p>
+                </div>
+                <div className="mt-4 text-xs font-semibold text-emerald-600 flex items-center gap-1 group-hover:translate-x-0.5 transition">
+                  <span>Leeres PDF anlegen</span>
+                  <ArrowRight size={13} />
+                </div>
+              </button>
+            </div>
+
+            {/* Color-Sequenced Feature Bento Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <button
+                type="button"
+                onClick={onOpenMergeTab}
+                className="p-5 bg-white rounded-3xl border border-slate-200/90 hover:border-indigo-400 hover:-translate-y-0.5 transition-all flex flex-col text-left shadow-sm hover:shadow-md group cursor-pointer"
+              >
+                <div className="flex items-center justify-between w-full mb-3.5">
+                  <div className="h-1.5 w-11 rounded-full bg-gradient-to-r from-indigo-500 to-violet-500" />
+                  <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <FileStack size={18} />
+                  </div>
+                </div>
+                <h2 className="text-sm font-bold text-slate-900">Zusammenführen &amp; Sortieren</h2>
+                <p className="text-xs text-slate-500 mt-1.5 flex-1 leading-relaxed">
+                  Mehrere PDFs und Bilder kombinieren, Seiten per Drag &amp; Drop ordnen, drehen oder löschen.
+                </p>
+                <div className="mt-4 text-xs font-semibold text-indigo-600 flex items-center gap-1 group-hover:translate-x-0.5 transition">
+                  <span>Seiten-Tools öffnen</span>
+                  <ArrowRight size={13} />
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenToolsTab}
+                className="p-5 bg-white rounded-3xl border border-slate-200/90 hover:border-emerald-400 hover:-translate-y-0.5 transition-all flex flex-col text-left shadow-sm hover:shadow-md group cursor-pointer"
+              >
+                <div className="flex items-center justify-between w-full mb-3.5">
+                  <div className="h-1.5 w-11 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500" />
+                  <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center group-hover:scale-105 transition">
+                    <Sparkles size={18} />
+                  </div>
+                </div>
+                <h2 className="text-sm font-bold text-slate-900">Werkzeuge &amp; Business</h2>
+                <p className="text-xs text-slate-500 mt-1.5 flex-1 leading-relaxed">
+                  PDFs visuell teilen, komprimieren, ZUGFeRD/XRechnung prüfen oder Verträge vergleichen.
+                </p>
+                <div className="mt-4 text-xs font-semibold text-emerald-600 flex items-center gap-1 group-hover:translate-x-0.5 transition">
+                  <span>Werkzeuge öffnen</span>
+                  <ArrowRight size={13} />
+                </div>
+              </button>
+
+              {onOpenImages && (
                 <button
-                  onClick={() => {
-                    clearWorkspaceDraft();
-                    setSavedDraft(null);
-                  }}
-                  className="px-3 py-1.5 rounded-xl text-xs text-gray-500 hover:bg-gray-100 transition cursor-pointer"
+                  type="button"
+                  onClick={onOpenImages}
+                  className="p-5 bg-white rounded-3xl border border-slate-200/90 hover:border-rose-400 hover:-translate-y-0.5 transition-all flex flex-col text-left shadow-sm hover:shadow-md group cursor-pointer"
                 >
-                  Verwerfen
+                  <div className="flex items-center justify-between w-full mb-3.5">
+                    <div className="h-1.5 w-11 rounded-full bg-gradient-to-r from-rose-500 to-pink-500" />
+                    <div className="w-9 h-9 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center group-hover:scale-105 transition">
+                      <EyeOff size={18} aria-hidden="true" />
+                    </div>
+                  </div>
+                  <h2 className="text-sm font-bold text-slate-900">Bilder unkenntlich machen</h2>
+                  <p className="text-xs text-slate-500 mt-1.5 flex-1 leading-relaxed">
+                    Gesichter, Kennzeichen oder Daten verpixeln, weichzeichnen und ohne GPS-Daten speichern.
+                  </p>
+                  <div className="mt-4 text-xs font-semibold text-rose-600 flex items-center gap-1 group-hover:translate-x-0.5 transition">
+                    <span>Bild-Editor öffnen</span>
+                    <ArrowRight size={13} />
+                  </div>
                 </button>
+              )}
+
+              {onOpenMailSignatures && (
                 <button
+                  type="button"
+                  onClick={onOpenMailSignatures}
+                  className="p-5 bg-white rounded-3xl border border-slate-200/90 hover:border-amber-400 hover:-translate-y-0.5 transition-all flex flex-col text-left shadow-sm hover:shadow-md group cursor-pointer"
+                >
+                  <div className="flex items-center justify-between w-full mb-3.5">
+                    <div className="h-1.5 w-11 rounded-full bg-gradient-to-r from-amber-500 to-orange-500" />
+                    <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center group-hover:scale-105 transition">
+                      <AtSign size={18} aria-hidden="true" />
+                    </div>
+                  </div>
+                  <h2 className="text-sm font-bold text-slate-900">E-Mail-Signaturen</h2>
+                  <p className="text-xs text-slate-500 mt-1.5 flex-1 leading-relaxed">
+                    Private und geschäftliche Signaturen mit Logo und Button für Apple Mail, Outlook &amp; Gmail.
+                  </p>
+                  <div className="mt-4 text-xs font-semibold text-amber-600 flex items-center gap-1 group-hover:translate-x-0.5 transition">
+                    <span>Signaturen öffnen</span>
+                    <ArrowRight size={13} />
+                  </div>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : !file ? (
+        /* Eigener, fokussierter Leerzustand für den Tab „PDF-Editor“ */
+        <div
+          className="flex-1 flex flex-col items-center p-5 sm:p-8 overflow-y-auto"
+          onDragOver={(e) => {
+            e.preventDefault();
+            if (!isHomeDragOver) setIsHomeDragOver(true);
+          }}
+          onDragLeave={(e) => {
+            if (e.currentTarget === e.target) setIsHomeDragOver(false);
+          }}
+          onDrop={handleDrop}
+        >
+          <div className="w-full max-w-3xl my-auto space-y-5">
+            <div className="text-center space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100/80 text-sky-700 text-xs font-bold">
+                <FileText size={13} />
+                <span>PDF-Editor</span>
+              </div>
+              <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+                Womit möchtest du starten?
+              </h2>
+              <p className="text-xs text-slate-500">
+                Öffne ein vorhandenes PDF oder starte direkt mit einem leeren Blatt – alles bleibt lokal auf deinem Gerät.
+              </p>
+            </div>
+
+            {savedDraft && (
+              <div className="p-4 bg-white/95 border border-sky-200 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shrink-0">
+                    <History size={18} />
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-900">
+                      Letzten Entwurf fortsetzen: „{savedDraft.documentTitle}.pdf“
+                    </div>
+                    <div className="text-[11px] text-slate-500">
+                      {savedDraft.annotations?.length || 0} Elemente · Seite {savedDraft.currentPage}
+                    </div>
+                  </div>
+                </div>
+                <button
+                  type="button"
                   onClick={async () => {
                     await handleRestoreDraft();
                     onGoToEditor?.();
                   }}
-                  className="px-4 py-1.5 rounded-xl bg-[#0071E3] hover:bg-[#0077ED] text-white text-xs font-semibold shadow-sm transition cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
                 >
-                  Jetzt weiterbearbeiten
+                  Fortsetzen →
                 </button>
               </div>
-            </div>
-          )}
+            )}
 
-          <div className="w-full max-w-5xl grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {/* Card 1: Open existing PDF or .pdftool Project */}
-            <div
-              onDragOver={handleDragOver}
-              onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
-              className="p-6 bg-white rounded-3xl border-2 border-dashed border-[#D2D2D7] hover:border-[#0071E3] transition-all flex flex-col items-center text-center shadow-lg group cursor-pointer"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-[#0071E3]/10 text-[#0071E3] flex items-center justify-center mb-4 group-hover:scale-105 transition">
-                <Upload size={28} />
-              </div>
-              <h2 className="text-base font-bold text-[#1D1D1F] mb-2">PDF oder Projekt öffnen</h2>
-              <p className="text-xs text-[#86868B] mb-5 flex-1">
-                PDF-Datei oder gespeicherte <code className="font-mono">.pdftool</code>-Projektdatei reinziehen, um zu bearbeiten, zu stempeln, zu schwärzen oder zu signieren.
-              </p>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  fileInputRef.current?.click();
+                onClick={() => fileInputRef.current?.click()}
+                className={`p-6 bg-white rounded-3xl border-2 border-dashed transition-all flex flex-col items-center text-center shadow-sm hover:shadow-md cursor-pointer group ${
+                  isHomeDragOver
+                    ? 'border-sky-500 bg-sky-50/80 scale-[1.01]'
+                    : 'border-sky-300 hover:border-sky-500'
+                }`}
+              >
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center mb-3.5 shadow-md shadow-sky-500/20 group-hover:scale-105 transition">
+                  <Upload size={22} />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">PDF / Projekt öffnen</h3>
+                <p className="text-xs text-slate-500 mt-1 flex-1">
+                  Vorhandenes PDF oder <code className="font-mono">.pdftool</code> laden oder hierher ziehen.
+                </p>
+                <span className="mt-4 text-xs font-semibold text-sky-600">Datei wählen →</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await handleCreateNewBlankPdf();
+                  onGoToEditor?.();
                 }}
-                className="w-full py-2.5 bg-[#0071E3] hover:bg-[#0077ED] text-white text-xs font-semibold rounded-xl shadow-md transition text-center cursor-pointer"
+                className="p-6 bg-white rounded-3xl border border-slate-200 hover:border-emerald-400 hover:-translate-y-0.5 transition-all flex flex-col items-center text-center shadow-sm hover:shadow-md cursor-pointer group"
               >
-                PDF / Projekt auswählen
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-3.5 shadow-md shadow-emerald-500/20 group-hover:scale-105 transition">
+                  <FilePlus size={22} />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">Leeres A4-Dokument</h3>
+                <p className="text-xs text-slate-500 mt-1 flex-1">
+                  Neues Blatt für Briefe, Angebote, Protokolle oder Formulare erstellen.
+                </p>
+                <span className="mt-4 text-xs font-semibold text-emerald-600">Anlegen →</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={async () => {
+                  await handleCreateNewBlankPdf();
+                  onGoToEditor?.();
+                  enterSketchMode();
+                }}
+                className="p-6 bg-white rounded-3xl border border-slate-200 hover:border-indigo-400 hover:-translate-y-0.5 transition-all flex flex-col items-center text-center shadow-sm hover:shadow-md cursor-pointer group"
+              >
+                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center mb-3.5 shadow-md shadow-indigo-500/20 group-hover:scale-105 transition">
+                  <Pencil size={22} />
+                </div>
+                <h3 className="text-sm font-bold text-slate-900">Notizblatt (Stift-Modus)</h3>
+                <p className="text-xs text-slate-500 mt-1 flex-1">
+                  Startet direkt im Vollbild-Zeichenmodus für Apple Pencil, Lineaturen &amp; Formen.
+                </p>
+                <span className="mt-4 text-xs font-semibold text-indigo-600">Direkt schreiben →</span>
               </button>
             </div>
-
-            {/* Card 2: Create new blank PDF */}
-            <div
-              onClick={async () => {
-                await handleCreateNewBlankPdf();
-                onGoToEditor?.();
-              }}
-              className="p-6 bg-white rounded-3xl border-2 border-dashed border-[#D2D2D7] hover:border-emerald-500 transition-all flex flex-col items-center text-center shadow-lg group cursor-pointer"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
-                <FilePlus size={28} />
-              </div>
-              <h2 className="text-base font-bold text-[#1D1D1F] mb-2">Leeres A4-Dokument</h2>
-              <p className="text-xs text-[#86868B] mb-5 flex-1">
-                Erstelle ein leeres DIN-A4-PDF von Grund auf – ideal für Briefe, Angebote, Protokolle oder Vorlagen.
-              </p>
-              <button
-                type="button"
-                className="w-full py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-md transition text-center cursor-pointer"
-              >
-                Leeres PDF anlegen
-              </button>
-            </div>
-
-            {/* Card 3: Merge & Organize */}
-            <div
-              onClick={onOpenMergeTab}
-              className="p-6 bg-white rounded-3xl border-2 border-dashed border-[#D2D2D7] hover:border-indigo-500 transition-all flex flex-col items-center text-center shadow-lg group cursor-pointer"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-indigo-500/10 text-indigo-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
-                <FileStack size={28} />
-              </div>
-              <h2 className="text-base font-bold text-[#1D1D1F] mb-2">Zusammenführen & Sortieren</h2>
-              <p className="text-xs text-[#86868B] mb-5 flex-1">
-                Mehrere PDFs und Bilder kombinieren, Seiten per Drag-and-Drop neu anordnen, drehen oder löschen.
-              </p>
-              <button
-                type="button"
-                className="w-full py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold rounded-xl shadow-md transition text-center cursor-pointer"
-              >
-                Zu den Seiten-Tools
-              </button>
-            </div>
-
-            {/* Card 4: Business Tools Shortcut */}
-            <div
-              onClick={onOpenToolsTab}
-              className="p-6 bg-white rounded-3xl border-2 border-dashed border-[#D2D2D7] hover:border-purple-500 transition-all flex flex-col items-center text-center shadow-lg group cursor-pointer"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-purple-500/10 text-purple-600 flex items-center justify-center mb-4 group-hover:scale-105 transition">
-                <Sparkles size={28} />
-              </div>
-              <h2 className="text-base font-bold text-[#1D1D1F] mb-2">Firmen-Werkzeuge</h2>
-              <p className="text-xs text-[#86868B] mb-5 flex-1">
-                PDFs teilen, Dateigröße komprimieren, ZUGFeRD/XRechnung prüfen, Verträge vergleichen (Diff) oder Bilder konvertieren.
-              </p>
-              <button
-                type="button"
-                className="w-full py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-semibold rounded-xl shadow-md transition text-center cursor-pointer"
-              >
-                Zu den Werkzeugen
-              </button>
-            </div>
-
-            {onOpenImages && (
-              <button
-                type="button"
-                onClick={onOpenImages}
-                className="p-6 bg-white rounded-3xl border-2 border-dashed border-[#D2D2D7] hover:border-rose-500 transition-all flex flex-col items-center text-center shadow-lg group cursor-pointer"
-              >
-                <span className="w-14 h-14 rounded-2xl bg-rose-500/10 text-rose-600 grid place-items-center mb-4 group-hover:scale-105 transition">
-                  <EyeOff size={28} aria-hidden="true" />
-                </span>
-                <span className="text-base font-bold text-[#1D1D1F] mb-2">Bilder unkenntlich machen</span>
-                <span className="text-xs text-[#86868B]">Gesichter, Kennzeichen oder Daten auf Fotos verpixeln, weichzeichnen oder schwärzen – und als Kopie speichern.</span>
-              </button>
-            )}
-
-            {onOpenMailSignatures && (
-              <button
-                type="button"
-                onClick={onOpenMailSignatures}
-                className="p-6 bg-white rounded-3xl border-2 border-[#D2D2D7] hover:border-[#0071E3] transition-all flex flex-col items-center text-center shadow-lg"
-              >
-                <span className="w-14 h-14 rounded-2xl bg-blue-100 text-[#0071E3] grid place-items-center mb-4">
-                  <AtSign size={28} aria-hidden="true" />
-                </span>
-                <span className="text-base font-bold mb-2">E-Mail-Signaturen</span>
-                <span className="text-xs text-[#86868B]">Private und geschäftliche Signaturen gestalten, sichern und exportieren.</span>
-              </button>
-            )}
           </div>
         </div>
       ) : (
@@ -2240,11 +2456,11 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 </button>
               </div>
 
-              {/* 5 Main Categories */}
+              {/* 5 Main Categories (Aurora Color Sequences) + 1-Click Stift-Modus */}
               <div
                 role="tablist"
                 aria-label="Werkzeugkategorien"
-                className="flex flex-wrap items-center gap-0.5 bg-[#F5F5F7] border border-[#E8E8ED] p-0.5 rounded-xl"
+                className="flex flex-wrap items-center gap-0.5 bg-slate-900/[0.04] border border-slate-200/80 p-0.5 rounded-xl"
               >
                 {(
                   [
@@ -2253,18 +2469,24 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                       label: 'Text',
                       icon: Type,
                       hasActiveTool: activeTool === 'add-text',
+                      activeClass: 'bg-sky-600 text-white shadow-sm shadow-sky-600/20',
+                      dot: 'bg-sky-500',
                     },
                     {
                       id: 'shapes' as ToolbarCategory,
                       label: 'Formen & Zeichnen',
                       icon: Shapes,
                       hasActiveTool: activeTool === 'add-highlight',
+                      activeClass: 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20',
+                      dot: 'bg-indigo-500',
                     },
                     {
                       id: 'media' as ToolbarCategory,
                       label: 'Medien & Stempel',
                       icon: ImageIcon,
                       hasActiveTool: false,
+                      activeClass: 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20',
+                      dot: 'bg-emerald-500',
                     },
                     {
                       id: 'design' as ToolbarCategory,
@@ -2274,6 +2496,8 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                       hasIndicator:
                         Boolean(pageBackgrounds[currentPage]) &&
                         pageBackgrounds[currentPage] !== '#FFFFFF',
+                      activeClass: 'bg-violet-600 text-white shadow-sm shadow-violet-600/20',
+                      dot: 'bg-violet-500',
                     },
                     {
                       id: 'protect' as ToolbarCategory,
@@ -2282,6 +2506,8 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                       hasActiveTool:
                         activeTool === 'add-redaction' || activeTool === 'add-form',
                       badgeCount: formFields.length > 0 ? formFields.length : undefined,
+                      activeClass: 'bg-rose-600 text-white shadow-sm shadow-rose-600/20',
+                      dot: 'bg-rose-500',
                     },
                   ] as const
                 ).map((cat) => {
@@ -2299,10 +2525,11 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                       }
                       className={`relative flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
                         isOpen
-                          ? 'bg-[#0071E3] text-white shadow-sm'
-                          : 'text-[#1D1D1F] hover:bg-white hover:text-[#0071E3]'
+                          ? cat.activeClass
+                          : 'text-slate-700 hover:bg-white hover:text-slate-900'
                       }`}
                     >
+                      {!isOpen && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot}`} />}
                       <Icon size={14} className="shrink-0" />
                       <span>{cat.label}</span>
                       {'badgeCount' in cat && cat.badgeCount && (
@@ -2318,13 +2545,13 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                       )}
                       {!isOpen && cat.hasActiveTool && (
                         <span
-                          className="w-1.5 h-1.5 rounded-full bg-[#0071E3] shrink-0"
+                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot} animate-pulse`}
                           title="Werkzeug aktiv"
                         />
                       )}
                       {!isOpen && 'hasIndicator' in cat && cat.hasIndicator && (
                         <span
-                          className="w-1.5 h-1.5 rounded-full bg-purple-600 shrink-0"
+                          className="w-1.5 h-1.5 rounded-full bg-violet-600 shrink-0"
                           title="Seitenhintergrund aktiv"
                         />
                       )}
@@ -2338,6 +2565,17 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                   );
                 })}
               </div>
+
+              {/* Direkter 1-Klick-Start für Apple Pencil & Vollbild-Zeichenmodus */}
+              <button
+                type="button"
+                onClick={enterSketchMode}
+                className="flex items-center gap-1.5 h-8 px-3 rounded-xl text-xs font-semibold bg-gradient-to-r from-sky-50 to-indigo-50 hover:from-sky-100 hover:to-indigo-100 text-indigo-700 border border-indigo-200/80 shadow-xs transition cursor-pointer"
+                title="Vollbild-Zeichenmodus für Apple Pencil, Stifte, Radiergummi, Lineal, Papier-Lineaturen & Form-Erkennung"
+              >
+                <Pencil size={13} />
+                <span>Stift-Modus</span>
+              </button>
             </div>
 
             {/* Right: Uniform Page/Zoom + Document Actions */}
@@ -2997,76 +3235,90 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 )}
               </div>
 
-              {/* Pages List */}
+              {/* Pages List (mit echten gerenderten Thumbnails) */}
               <div className="flex flex-col gap-2.5">
-                {Array.from({ length: numPages }, (_, i) => i + 1).map((pNum) => (
-                  <div
-                    key={pNum}
-                    className={`relative p-2 rounded-xl flex flex-col items-center border transition group ${
-                      currentPage === pNum
-                        ? 'border-[#0071E3] bg-[#0071E3]/5 shadow-sm'
-                        : 'border-transparent hover:bg-gray-100'
-                    }`}
-                  >
-                    <button
-                      onClick={() => handlePageChange(pNum, 'top')}
-                      className="w-full flex flex-col items-center"
+                {Array.from({ length: numPages }, (_, i) => i + 1).map((pNum) => {
+                  const thumb = pageThumbnails[pNum];
+                  const isCurrent = currentPage === pNum;
+                  return (
+                    <div
+                      key={pNum}
+                      className={`relative p-2 rounded-xl flex flex-col items-center border-2 transition group ${
+                        isCurrent
+                          ? 'border-sky-500 bg-sky-50/60 shadow-xs'
+                          : 'border-transparent hover:bg-slate-100'
+                      }`}
                     >
-                      <div
-                        className="w-24 h-32 border border-gray-200 rounded flex items-center justify-center text-xs font-semibold shadow-inner transition-colors"
-                        style={{
-                          backgroundColor: asDesign(pageBackgrounds[pNum] || '#FFFFFF').start,
-                        }}
-                      >
-                        <FileText
-                          size={24}
-                          className={
-                            pageBackgrounds[pNum] && pageBackgrounds[pNum] !== '#FFFFFF'
-                              ? 'text-white/60'
-                              : currentPage === pNum
-                              ? 'text-[#0071E3]'
-                              : 'text-gray-300'
-                          }
-                        />
-                      </div>
-                      <span className="text-xs font-medium text-gray-600 mt-1.5">Seite {pNum}</span>
-                    </button>
-
-                    {/* Rotate & Delete Page Buttons */}
-                    <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
                       <button
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRotatePage(pNum);
-                        }}
-                        className="p-1 rounded-md bg-white/90 hover:bg-blue-50 text-gray-500 hover:text-[#0071E3] shadow-sm border border-gray-200"
-                        title={`Seite ${pNum} drehen`}
+                        onClick={() => handlePageChange(pNum, 'top')}
+                        className="w-full flex flex-col items-center cursor-pointer"
                       >
-                        <RotateCw size={12} />
+                        <div
+                          className="w-24 aspect-[1/1.38] border border-slate-200 rounded-md overflow-hidden flex items-center justify-center shadow-xs transition-colors bg-white"
+                          style={{
+                            backgroundColor: asDesign(pageBackgrounds[pNum] || '#FFFFFF').start,
+                          }}
+                        >
+                          {thumb ? (
+                            <img
+                              src={thumb}
+                              alt={`Vorschau Seite ${pNum}`}
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <FileText
+                              size={22}
+                              className={
+                                pageBackgrounds[pNum] && pageBackgrounds[pNum] !== '#FFFFFF'
+                                  ? 'text-white/60'
+                                  : isCurrent
+                                  ? 'text-sky-600'
+                                  : 'text-slate-300'
+                              }
+                            />
+                          )}
+                        </div>
+                        <span className={`text-xs mt-1.5 ${isCurrent ? 'font-bold text-sky-700' : 'font-medium text-slate-600'}`}>
+                          Seite {pNum}
+                        </span>
                       </button>
 
-                      {numPages > 1 && (
+                      {/* Rotate & Delete Page Buttons */}
+                      <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
-                            handleDeletePage(pNum);
+                            handleRotatePage(pNum);
                           }}
-                          className="p-1 rounded-md bg-white/90 hover:bg-red-50 text-gray-400 hover:text-red-600 shadow-sm border border-gray-200"
-                          title={`Seite ${pNum} löschen`}
+                          className="p-1 rounded-md bg-white/95 hover:bg-sky-50 text-slate-500 hover:text-sky-600 shadow-sm border border-slate-200 cursor-pointer"
+                          title={`Seite ${pNum} drehen`}
                         >
-                          <Trash2 size={12} />
+                          <RotateCw size={12} />
                         </button>
+
+                        {numPages > 1 && (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeletePage(pNum);
+                            }}
+                            className="p-1 rounded-md bg-white/95 hover:bg-rose-50 text-slate-400 hover:text-rose-600 shadow-sm border border-slate-200 cursor-pointer"
+                            title={`Seite ${pNum} löschen`}
+                          >
+                            <Trash2 size={12} />
+                          </button>
+                        )}
+                      </div>
+
+                      {annotations.some((a) => a.pageNumber === pNum) && (
+                        <span
+                          className="absolute bottom-2 left-2 w-2 h-2 rounded-full bg-sky-500"
+                          title="Enthält Bearbeitungen"
+                        />
                       )}
                     </div>
-
-                    {annotations.some((a) => a.pageNumber === pNum) && (
-                      <span
-                        className="absolute bottom-2 left-2 w-2 h-2 rounded-full bg-[#0071E3]"
-                        title="Enthält Bearbeitungen"
-                      />
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
             )}

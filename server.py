@@ -5,10 +5,12 @@ Startet die Anwendung ohne externe Abhängigkeiten auf macOS und Windows.
 """
 
 import os
+import re
 import sys
 import json
 import shutil
 import socket
+import subprocess
 import zipfile
 import ssl
 import tempfile
@@ -153,6 +155,61 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
                            "(Zertifikate fehlen). Bitte das Update einmal über den "
                            "Download-Knopf installieren.")
                 self._send_json(500, {"ok": False, "error": msg})
+            return
+
+        if self.path == "/api/signature-open-mail":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 10 * 1024 * 1024:
+                    self._send_json(400, {"ok": False, "error": "Ungültige Dateigröße."})
+                    return
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                eml_content = payload.get("eml", "")
+                raw_name = payload.get("filename", "Signatur")
+                if not isinstance(eml_content, str) or not eml_content.strip():
+                    self._send_json(400, {"ok": False, "error": "Keine E-Mail-Daten erhalten."})
+                    return
+                safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", str(raw_name)).strip("._") or "Signatur"
+                if not safe_name.lower().endswith(".eml"):
+                    safe_name += ".eml"
+                target = Path(tempfile.gettempdir()) / f"Toolbox_{safe_name}"
+                target.write_text(eml_content, encoding="utf-8")
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", "-a", "Mail", str(target)])
+                elif sys.platform == "win32":
+                    os.startfile(str(target))  # type: ignore[attr-defined]
+                else:
+                    subprocess.Popen(["xdg-open", str(target)])
+                self._send_json(200, {"ok": True, "path": str(target)})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/signature-copy-rtf":
+            try:
+                if sys.platform != "darwin":
+                    self._send_json(400, {"ok": False, "error": "Nur unter macOS verfügbar."})
+                    return
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 8 * 1024 * 1024:
+                    self._send_json(400, {"ok": False, "error": "Ungültige Größe."})
+                    return
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                html_str = payload.get("html", "")
+                if not isinstance(html_str, str) or not html_str.strip():
+                    self._send_json(400, {"ok": False, "error": "Kein HTML erhalten."})
+                    return
+                doc_html = f'<!doctype html><html><head><meta charset="utf-8"></head><body>{html_str}</body></html>'
+                conv = subprocess.run(
+                    ["textutil", "-convert", "rtf", "-stdin", "-stdout", "-format", "html", "-inputencoding", "UTF-8"],
+                    input=doc_html.encode("utf-8"),
+                    capture_output=True,
+                    check=True,
+                )
+                subprocess.run(["pbcopy"], input=conv.stdout, check=True)
+                self._send_json(200, {"ok": True})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
             return
 
         self._send_json(404, {"ok": False, "error": "Not found"})

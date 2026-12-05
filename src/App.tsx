@@ -21,7 +21,34 @@ export function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   // Bilder-Bereich erst beim ersten Öffnen laden, danach geöffnet lassen (Bild bleibt erhalten)
   const [imagesVisited, setImagesVisited] = useState(false);
+  const [pendingMergeFiles, setPendingMergeFiles] = useState<File[] | null>(null);
+  const [pendingImageFile, setPendingImageFile] = useState<File | null>(null);
+  const [pendingToolFile, setPendingToolFile] = useState<{ file: File; section?: 'einvoice' | 'split' } | null>(null);
   if (activeTab === 'images' && !imagesVisited) setImagesVisited(true);
+
+  // Intelligente Dateierkennung von der Startseite: Mehrere Dateien → Merge, Bild → Bilder, XML → E-Rechnung
+  const handleSmartRouteFiles = (files: File[]): boolean => {
+    if (files.length === 0) return false;
+    if (files.length > 1) {
+      setPendingMergeFiles(files);
+      setActiveTab('merge');
+      return true;
+    }
+    const f = files[0];
+    const lower = f.name.toLowerCase();
+    if (lower.endsWith('.xml')) {
+      setPendingToolFile({ file: f, section: 'einvoice' });
+      setActiveTab('tools');
+      return true;
+    }
+    if (f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(lower)) {
+      setImagesVisited(true);
+      setPendingImageFile(f);
+      setActiveTab('images');
+      return true;
+    }
+    return false;
+  };
 
   // When Editor updates its working document
   const handleEditorPdfUpdate = (bytes: ArrayBuffer, fileName: string) => {
@@ -37,7 +64,7 @@ export function App() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#F5F5F7] text-[#1D1D1F]">
+    <div className="min-h-screen flex flex-col aurora-app-bg text-[#1D1D1F]">
       <Header
         activeTab={activeTab}
         onTabChange={setActiveTab}
@@ -59,6 +86,7 @@ export function App() {
             onOpenToolsTab={() => setActiveTab('tools')}
             onOpenMailSignatures={() => setActiveTab('mail-signatures')}
             onOpenImages={() => setActiveTab('images')}
+            onSmartRouteFiles={handleSmartRouteFiles}
             isActive={activeTab === 'home' || activeTab === 'editor'}
             onGoHome={() => setActiveTab('home')}
             isHomeView={activeTab === 'home'}
@@ -74,6 +102,8 @@ export function App() {
             sharedFileName={sharedFileName}
             onSyncToEditor={handleSyncToEditor}
             onGoHome={() => setActiveTab('home')}
+            incomingFiles={pendingMergeFiles}
+            onConsumeIncomingFiles={() => setPendingMergeFiles(null)}
           />
         </div>
 
@@ -83,6 +113,8 @@ export function App() {
             sharedFileName={sharedFileName}
             onSyncToEditor={handleSyncToEditor}
             onGoHome={() => setActiveTab('home')}
+            incomingFile={pendingToolFile}
+            onConsumeIncomingFile={() => setPendingToolFile(null)}
           />
         </div>
         {imagesVisited && (
@@ -92,6 +124,8 @@ export function App() {
                 isActive={activeTab === 'images'}
                 onGoHome={() => setActiveTab('home')}
                 onSendToEditor={handleSyncToEditor}
+                incomingFile={pendingImageFile}
+                onConsumeIncomingFile={() => setPendingImageFile(null)}
               />
             </Suspense>
           </div>
