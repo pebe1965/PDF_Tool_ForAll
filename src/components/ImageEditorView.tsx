@@ -1089,17 +1089,46 @@ export const ImageEditorView: React.FC<ImageEditorViewProps> = ({
 
             {selected && selected.shape !== 'brush' && (
               <div className="mt-3">
-                <label className="flex items-center justify-between text-xs text-gray-600 mb-1">
+                <div className="flex items-center justify-between text-xs text-gray-600 mb-1">
                   <span>Drehung</span>
-                  <span className="flex items-center gap-1.5">
-                    <span className="font-mono">{Math.round(selected.rotation || 0)}°</span>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      min={-180}
+                      max={180}
+                      step={1}
+                      aria-label="Drehung in Grad"
+                      title="Gradzahl direkt eingeben (-180 bis 180)"
+                      value={Math.round(selected.rotation || 0)}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        const parsed = parseInt(e.target.value, 10);
+                        if (!Number.isNaN(parsed)) {
+                          updateSelected({ rotation: Math.max(-180, Math.min(180, parsed)) });
+                        }
+                      }}
+                      className="w-12 px-1 py-0.5 rounded border border-gray-200 bg-white font-mono text-xs text-right text-gray-800"
+                    />
+                    <span className="font-mono text-gray-500">°</span>
+                    <button
+                      type="button"
+                      title="Um 90° weiterdrehen"
+                      onClick={() => {
+                        const cur = Math.round(selected.rotation || 0);
+                        const next = (((cur + 90 + 180) % 360) + 360) % 360 - 180;
+                        updateSelected({ rotation: next === -180 ? 180 : next });
+                      }}
+                      className="px-1.5 py-0.5 rounded border border-gray-200 hover:bg-gray-100 text-[10px] font-semibold text-gray-700 cursor-pointer"
+                    >
+                      +90°
+                    </button>
                     {!!selected.rotation && (
                       <button type="button" title="Drehung zurücksetzen" onClick={() => updateSelected({ rotation: 0 })} className="p-0.5 rounded hover:bg-gray-100">
                         <RotateCcwSquare size={13} />
                       </button>
                     )}
-                  </span>
-                </label>
+                  </div>
+                </div>
                 <input
                   type="range"
                   min={-180}

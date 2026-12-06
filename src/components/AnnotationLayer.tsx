@@ -741,12 +741,59 @@ const TextAnnotationItem: React.FC<{
             {textAnn.textShadow && <input type="color" aria-label="Schattenfarbe" title="Schattenfarbe"
               value={textAnn.shadowColor || '#000000'} onChange={e => onUpdate({ ...textAnn, shadowColor: e.target.value })}
               className="w-6 h-5 cursor-pointer" />}
-            <label className="flex items-center gap-1">Drehung
-              <input type="range" min="-180" max="180" value={textAnn.rotation || 0}
-                onChange={e => onUpdate({ ...textAnn, rotation: Number(e.target.value) })} className="w-20" />
-              <span className="w-8 text-right">{textAnn.rotation || 0}°</span>
-            </label>
-            {!!textAnn.rotation && <button title="Drehung zurücksetzen" onClick={() => onUpdate({ ...textAnn, rotation: 0 })}>↺</button>}
+            <div className="flex items-center gap-1">
+              <span>Drehung</span>
+              <input
+                type="range"
+                min="-180"
+                max="180"
+                value={textAnn.rotation || 0}
+                onChange={(e) => onUpdate({ ...textAnn, rotation: Number(e.target.value) })}
+                className="w-16"
+              />
+              <div className="flex items-center bg-white/10 rounded px-1 py-0.5">
+                <input
+                  type="number"
+                  min={-180}
+                  max={180}
+                  step={1}
+                  aria-label="Textdrehung in Grad"
+                  title="Gradzahl direkt eingeben (-180 bis 180)"
+                  value={textAnn.rotation || 0}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(parsed)) {
+                      onUpdate({ ...textAnn, rotation: Math.max(-180, Math.min(180, parsed)) });
+                    }
+                  }}
+                  className="w-10 bg-transparent text-white font-mono text-[10px] text-right outline-none"
+                />
+                <span className="text-[10px] text-gray-300 ml-0.5">°</span>
+              </div>
+              <button
+                type="button"
+                title="Um 90° weiterdrehen"
+                onClick={() => {
+                  const cur = textAnn.rotation || 0;
+                  const next = (((cur + 90 + 180) % 360) + 360) % 360 - 180;
+                  onUpdate({ ...textAnn, rotation: next === -180 ? 180 : next });
+                }}
+                className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] font-semibold cursor-pointer"
+              >
+                +90°
+              </button>
+              {!!textAnn.rotation && (
+                <button
+                  type="button"
+                  title="Drehung zurücksetzen"
+                  onClick={() => onUpdate({ ...textAnn, rotation: 0 })}
+                  className="px-1 py-0.5 rounded hover:bg-white/20 cursor-pointer"
+                >
+                  ↺
+                </button>
+              )}
+            </div>
             <label className="flex items-center gap-1" title="Buchstabenabstand (z. B. für gesperrte Überschriften wie M E N U)">Abstand
               <input type="range" min="0" max="14" step="0.5" value={textAnn.letterSpacing || 0}
                 onChange={e => onUpdate({ ...textAnn, letterSpacing: Number(e.target.value) })} className="w-16" />

@@ -308,9 +308,27 @@ export const FillStylePopover: React.FC<FillStylePopoverProps> = ({
                 }
                 className="w-16 accent-[#0071E3] cursor-pointer"
               />
-              <span className="font-mono text-[10px] w-7 text-right">
-                {value.fillGradientAngle ?? 135}°
-              </span>
+              <input
+                type="number"
+                min={0}
+                max={360}
+                step={1}
+                aria-label="Verlaufswinkel in Grad"
+                value={value.fillGradientAngle ?? 135}
+                onKeyDown={(e) => e.stopPropagation()}
+                onChange={(e) => {
+                  const parsed = parseInt(e.target.value, 10);
+                  if (!Number.isNaN(parsed)) {
+                    applyGradient(
+                      value.color || '#0071E3',
+                      value.fillColorEnd || '#38BDF8',
+                      Math.max(0, Math.min(360, parsed))
+                    );
+                  }
+                }}
+                className="w-11 px-1 py-0.5 rounded border border-gray-200 bg-white font-mono text-[10px] text-right text-gray-800"
+              />
+              <span className="text-[10px] text-gray-500">°</span>
             </label>
           </div>
         </div>

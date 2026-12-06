@@ -784,12 +784,40 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
                   />
                 </label>
 
-                <label className="block space-y-1">
-                  <div className="flex justify-between text-slate-600">
+                <div className="block space-y-1">
+                  <div className="flex items-center justify-between text-slate-600">
                     <span>Drehung</span>
-                    <span className="font-semibold text-slate-800">
-                      {Math.round(selectedMotif.rotation ?? 0)}°
-                    </span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        min={-180}
+                        max={360}
+                        step={1}
+                        aria-label="Motivdrehung in Grad"
+                        title="Gradzahl direkt eingeben"
+                        value={Math.round(selectedMotif.rotation ?? 0)}
+                        onKeyDown={(e) => e.stopPropagation()}
+                        onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10);
+                          if (!Number.isNaN(parsed)) {
+                            const normalized = ((parsed % 360) + 360) % 360;
+                            updateSelectedMotif({ rotation: normalized });
+                          }
+                        }}
+                        className="w-14 px-1.5 py-0.5 rounded-md border border-slate-200 bg-white text-right font-mono text-xs font-semibold text-slate-800"
+                      />
+                      <span className="font-semibold text-slate-700">°</span>
+                      {(selectedMotif.rotation ?? 0) !== 0 && (
+                        <button
+                          type="button"
+                          onClick={() => updateSelectedMotif({ rotation: 0 })}
+                          className="px-1 py-0.5 rounded hover:bg-slate-100 text-slate-500 hover:text-slate-800 cursor-pointer"
+                          title="Auf 0° zurücksetzen"
+                        >
+                          ↺
+                        </button>
+                      )}
+                    </div>
                   </div>
                   <input
                     className="block w-full accent-violet-600"
@@ -801,7 +829,7 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
                       updateSelectedMotif({ rotation: Number(e.target.value) })
                     }
                   />
-                </label>
+                </div>
 
                 <label className="block space-y-1">
                   <div className="flex justify-between text-slate-600">

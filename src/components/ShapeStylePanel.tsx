@@ -256,12 +256,12 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
           </>
         )}
 
-        {/* Continuous Rotation Slider for all shapes, lines & arrows */}
+        {/* Continuous Rotation Slider + manual degree input + 90° step for all shapes, lines & arrows */}
         {canRotate && (
           <>
             <div className="w-[1px] h-4 bg-white/20 mx-0.5" />
-            <label className="flex items-center gap-1 text-[11px] text-gray-300 select-none">
-              <RotateCw size={11} className="text-gray-400" />
+            <div className="flex items-center gap-1 text-[11px] text-gray-300 select-none">
+              <RotateCw size={11} className="text-gray-400 shrink-0" />
               <input
                 type="range"
                 min={-180}
@@ -271,18 +271,51 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
                 onChange={(e) =>
                   onUpdate({ ...shape, rotation: parseInt(e.target.value, 10) })
                 }
-                className="w-16 accent-[#0071E3] cursor-pointer"
+                className="w-14 accent-[#0071E3] cursor-pointer"
                 title="Form stufenlos drehen (-180° bis +180°)"
               />
+              <div className="flex items-center bg-white/10 rounded px-1 py-0.5">
+                <input
+                  type="number"
+                  min={-180}
+                  max={180}
+                  step={1}
+                  aria-label="Drehung in Grad"
+                  title="Gradzahl direkt eingeben (-180 bis 180)"
+                  value={rotation}
+                  onKeyDown={(e) => e.stopPropagation()}
+                  onChange={(e) => {
+                    const parsed = parseInt(e.target.value, 10);
+                    if (!Number.isNaN(parsed)) {
+                      onUpdate({ ...shape, rotation: Math.max(-180, Math.min(180, parsed)) });
+                    }
+                  }}
+                  className="w-10 bg-transparent text-white font-mono text-[10px] text-right outline-none"
+                />
+                <span className="text-[10px] text-gray-300 ml-0.5">°</span>
+              </div>
               <button
                 type="button"
-                onClick={() => onUpdate({ ...shape, rotation: 0 })}
-                className="font-mono text-[10px] w-8 text-right text-white hover:text-blue-300 cursor-pointer"
-                title="Klicken zum Zurücksetzen auf 0°"
+                onClick={() => {
+                  const next = (((rotation + 90 + 180) % 360) + 360) % 360 - 180;
+                  onUpdate({ ...shape, rotation: next === -180 ? 180 : next });
+                }}
+                className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] font-semibold text-gray-200 hover:text-white cursor-pointer"
+                title="Um 90° weiterdrehen"
               >
-                {rotation}°
+                +90°
               </button>
-            </label>
+              {rotation !== 0 && (
+                <button
+                  type="button"
+                  onClick={() => onUpdate({ ...shape, rotation: 0 })}
+                  className="px-1 py-0.5 rounded hover:bg-white/20 text-[11px] text-gray-300 hover:text-white cursor-pointer"
+                  title="Drehung auf 0° zurücksetzen"
+                >
+                  ↺
+                </button>
+              )}
+            </div>
           </>
         )}
 
@@ -746,9 +779,27 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
                       }
                       className="w-16 accent-[#0071E3] cursor-pointer"
                     />
-                    <span className="font-mono text-[10px] w-7 text-right">
-                      {shape.fillGradientAngle ?? 135}°
-                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      max={360}
+                      step={1}
+                      aria-label="Verlaufswinkel in Grad"
+                      value={shape.fillGradientAngle ?? 135}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      onChange={(e) => {
+                        const parsed = parseInt(e.target.value, 10);
+                        if (!Number.isNaN(parsed)) {
+                          applyGradientFill(
+                            shape.fillColor || '#0071E3',
+                            shape.fillColorEnd || '#38BDF8',
+                            Math.max(0, Math.min(360, parsed))
+                          );
+                        }
+                      }}
+                      className="w-11 px-1 py-0.5 rounded border border-gray-200 bg-white font-mono text-[10px] text-right text-gray-800"
+                    />
+                    <span className="text-[10px] text-gray-500">°</span>
                   </label>
                 </div>
               </div>
