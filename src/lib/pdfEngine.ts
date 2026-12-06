@@ -1304,11 +1304,18 @@ export async function printPdf(bytes: Uint8Array | ArrayBuffer): Promise<boolean
 }
 
 /**
- * Creates a brand new 1-page blank A4 PDF document
+ * Creates a brand new blank A4 PDF document (portrait or landscape, 1 or more pages)
  */
-export async function createBlankPdfDocument(): Promise<Uint8Array> {
+export async function createBlankPdfDocument(options?: {
+  landscape?: boolean;
+  pageCount?: number;
+}): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  doc.addPage([595.28, 841.89]);
+  const size: [number, number] = options?.landscape ? [841.89, 595.28] : [595.28, 841.89];
+  const count = Math.max(1, options?.pageCount ?? 1);
+  for (let i = 0; i < count; i++) {
+    doc.addPage(size);
+  }
   return await doc.save();
 }
 

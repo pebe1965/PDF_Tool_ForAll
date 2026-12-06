@@ -60,6 +60,7 @@ import {
   Palette,
   Magnet,
   TextCursorInput,
+  LayoutTemplate,
 } from 'lucide-react';
 import { pdfjsLib } from '../lib/pdfWorker';
 import { AnnotationLayer } from './AnnotationLayer';
@@ -68,7 +69,10 @@ import { SignatureModal } from './SignatureModal';
 import { StampModal } from './StampModal';
 import { FormFillerModal } from './FormFillerModal';
 import { PageDecorationsModal } from './PageDecorationsModal';
-import { PageBackgroundModal } from './PageBackgroundModal';
+import { PageDesignSidebar, type DesignSidebarTab } from './PageDesignSidebar';
+import { BackgroundMotifOverlay } from './BackgroundMotifOverlay';
+import { CardTemplatesPanel } from './CardTemplatesPanel';
+import type { DesignTemplatePreset } from '../lib/cardTemplates';
 import { TextArtModal } from './TextArtModal';
 import { SaveDocumentModal } from './SaveDocumentModal';
 import { GeminiAiModal } from './GeminiAiModal';
@@ -173,9 +177,11 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   const [isStampModalOpen, setIsStampModalOpen] = useState(false);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [isDecorationsModalOpen, setIsDecorationsModalOpen] = useState(false);
-  const [backgroundPreview, setBackgroundPreview] = useState<PageBackground | null>(null);
   const [pageRaster, setPageRaster] = useState<HTMLCanvasElement | null>(null);
   const [isBackgroundModalOpen, setIsBackgroundModalOpen] = useState(false);
+  const [designSidebarTab, setDesignSidebarTab] = useState<DesignSidebarTab>('color');
+  const [selectedMotifIndex, setSelectedMotifIndex] = useState<number>(-1);
+  const [motifEditOnPage, setMotifEditOnPage] = useState<boolean>(false);
   const [pageBackgrounds, setPageBackgrounds] = useState<PageBackgrounds>({});
   const [isTextArtModalOpen, setIsTextArtModalOpen] = useState(false);
   const [isRedactSearchOpen, setIsRedactSearchOpen] = useState(false);
@@ -819,7 +825,22 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     return () => { cancelled = true; task?.cancel(); };
   }, [pdfDoc, currentPage, scale, isHomeView]);
 
-  const visibleBackground = (isBackgroundModalOpen && backgroundPreview) || pageBackgrounds[currentPage] || '#FFFFFF';
+  const visibleBackground = pageBackgrounds[currentPage] || '#FFFFFF';
+  const currentDesign = asDesign(visibleBackground);
+  const isMotifOverlayActive =
+    isBackgroundModalOpen &&
+    motifEditOnPage &&
+    !currentDesign.locked &&
+    !isDrawingOverlayActive &&
+    canvasDimensions.width > 0;
+
+  useEffect(() => {
+    setSelectedMotifIndex(-1);
+  }, [currentPage]);
+
+  useEffect(() => {
+    if (isSketchMode) setMotifEditOnPage(false);
+  }, [isSketchMode]);
   useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const ctx = canvas?.getContext('2d');
@@ -1812,7 +1833,84 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     setLastAutoSavedAt(new Date());
   };
 
-  // Page background handler
+  // Page background handlers
+  const handleLiveDesignChange = (patch: Partial<import('../lib/pageDesign').PageDesign>) => {
+    setPageBackgrounds((prev) => {
+      const current = asDesign(prev[currentPage] || '#FFFFFF');
+      const next = { ...current, ...patch };
+      return { ...prev, [currentPage]: next };
+    });
+  };
+
+  const handleStartPresetAsNewDoc = async (preset: DesignTemplatePreset) => {
+    if (
+      annotations.length > 0 &&
+      !window.confirm(
+        `Aktuelles Dokument ersetzen und die Vorlage „${preset.name}“ als neues Dokument öffnen?`
+      )
+    ) {
+      return;
+    }
+    setLoading(true);
+    try {
+      const blankBytes = await createBlankPdfDocument({
+        landscape: preset.orientation === 'landscape',
+        pageCount: preset.pageCount,
+      });
+      const safeTitle = preset.name.replace(/[^\p{L}\p{N}_-]+/gu, '_');
+      const mockFile = new File([blankBytes as any], `${safeTitle}.pdf`, {
+        type: 'application/pdf',
+      });
+      const clonedPages: PageBackgrounds = {};
+      for (const [pageKey, pageDesign] of Object.entries(preset.pages)) {
+        clonedPages[Number(pageKey)] = {
+          ...pageDesign,
+          motifs: pageDesign.motifs.map((m) => ({ ...m })),
+        };
+      }
+      const starterAnnotations: TextAnnotation[] = preset.texts.map((t, idx) => ({
+        id: `tpl_text_${Date.now()}_${idx}`,
+        type: 'text',
+        pageNumber: t.pageNumber,
+        x: t.x,
+        y: t.y,
+        width: t.width,
+        text: t.text,
+        fontSize: t.fontSize,
+        color: t.color,
+        fontFamily: t.fontFamily,
+        isBold: t.isBold,
+        isItalic: t.isItalic,
+        textAlign: t.textAlign ?? 'center',
+        backgroundColor: 'transparent',
+      }));
+      setFile(mockFile);
+      setDocumentTitle(safeTitle);
+      setPageBackgrounds(clonedPages);
+      setAnnotations(starterAnnotations);
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedAnnId(null);
+      setSelectedMotifIndex(-1);
+      await reloadPdfFromBuffer(blankBytes, 1);
+    } catch (err) {
+      console.error('Fehler beim Laden der Designvorlage:', err);
+      alert('Die Designvorlage konnte nicht erstellt werden.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleApplyPresetDesignToPage = (preset: DesignTemplatePreset) => {
+    const firstPage = preset.pages[1];
+    if (!firstPage) return;
+    handleLiveDesignChange({
+      ...firstPage,
+      motifs: firstPage.motifs.map((m) => ({ ...m })),
+    });
+    setSelectedMotifIndex(-1);
+  };
+
   const handleApplyBackground = (color: PageBackground, scope: 'currentPage' | 'allPages') => {
     setPageBackgrounds((prev) => {
       const updated = { ...prev };
@@ -2954,14 +3052,18 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                   <>
                     <button
                       type="button"
-                      onClick={() => setIsBackgroundModalOpen(true)}
+                      onClick={() => {
+                        setDesignSidebarTab('color');
+                        setIsBackgroundModalOpen((open) => (open && designSidebarTab === 'color' ? false : true));
+                      }}
                       className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                        pageBackgrounds[currentPage] &&
-                        pageBackgrounds[currentPage] !== '#FFFFFF'
+                        (isBackgroundModalOpen && designSidebarTab !== 'templates') ||
+                        (pageBackgrounds[currentPage] &&
+                        pageBackgrounds[currentPage] !== '#FFFFFF')
                           ? 'bg-purple-100 text-purple-900 border-purple-300 shadow-xs'
                           : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-purple-400/60 hover:bg-purple-50 hover:text-purple-700'
                       }`}
-                      title="Seitenhintergrund mit Farben, Verläufen und Festmotiven gestalten"
+                      title="Seitenhintergrund mit Farben, Verläufen und Festmotiven direkt neben dem Dokument gestalten"
                     >
                       <Palette
                         size={14}
@@ -2973,6 +3075,24 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                         }
                       />
                       <span>Hintergrund & Motive</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDesignSidebarTab('templates');
+                        setMotifEditOnPage(false);
+                        setIsBackgroundModalOpen((open) => (open && designSidebarTab === 'templates' ? false : true));
+                      }}
+                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                        isBackgroundModalOpen && designSidebarTab === 'templates'
+                          ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
+                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-violet-400/60 hover:bg-violet-50 hover:text-violet-700'
+                      }`}
+                      title="Karten- und Druckvorlagen mit Falt- und Schneidelinien wählen"
+                    >
+                      <LayoutTemplate size={14} className={isBackgroundModalOpen && designSidebarTab === 'templates' ? 'text-white' : 'text-violet-600'} />
+                      <span>Karten & Vorlagen</span>
                     </button>
 
                     <button
@@ -3473,6 +3593,19 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                     />
                   )}
 
+                  {/* Interactive Background Motif Direct-Edit Overlay */}
+                  {isMotifOverlayActive && (
+                    <BackgroundMotifOverlay
+                      design={currentDesign}
+                      pageWidth={canvasDimensions.width}
+                      pageHeight={canvasDimensions.height}
+                      guidesEnabled={guidesEnabled}
+                      selectedIndex={selectedMotifIndex}
+                      onSelectIndex={setSelectedMotifIndex}
+                      onChangeDesign={handleLiveDesignChange}
+                    />
+                  )}
+
                   {/* Dedicated Full-Page Drawing Capture Shield (blocks accidental clicks on AnnotationLayer + prevents Safari pointercancel) */}
                   {isDrawingOverlayActive && (
                     <div
@@ -3533,6 +3666,24 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 </button>
               )}
 
+              {/* Floating Banner when Direct Motif Editing is active */}
+              {isMotifOverlayActive && (
+                <div className="absolute top-3 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-violet-700/95 text-white text-xs font-semibold shadow-lg backdrop-blur-md">
+                  <Sparkles size={13} className="shrink-0" />
+                  <span>Hintergrund-Motive direkt auf der Seite ziehen &amp; skalieren</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMotifEditOnPage(false);
+                      setSelectedMotifIndex(-1);
+                    }}
+                    className="px-2 py-0.5 rounded-full bg-white/20 hover:bg-white/30 text-white text-[11px] font-bold transition cursor-pointer"
+                  >
+                    Text bearbeiten
+                  </button>
+                </div>
+              )}
+
               {/* Floating Bottom Pager Bar */}
               {numPages > 1 && (
                 <div className="absolute bottom-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-3.5 py-1.5 bg-white/90 backdrop-blur-md border border-gray-200/80 rounded-2xl shadow-xl select-none transition hover:bg-white">
@@ -3580,6 +3731,42 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Right Docked Design & Templates Inspector Sidebar */}
+            {isBackgroundModalOpen && (
+              <PageDesignSidebar
+                currentPage={currentPage}
+                numPages={numPages}
+                design={currentDesign}
+                activeTab={designSidebarTab}
+                onChangeTab={setDesignSidebarTab}
+                selectedMotifIndex={selectedMotifIndex}
+                onSelectMotifIndex={setSelectedMotifIndex}
+                motifEditOnPage={motifEditOnPage}
+                onToggleMotifEditOnPage={setMotifEditOnPage}
+                onChangeDesign={handleLiveDesignChange}
+                onApplyToAllPages={() => handleApplyBackground(currentDesign, 'allPages')}
+                onResetPage={() => {
+                  handleResetBackground('currentPage');
+                  setSelectedMotifIndex(-1);
+                }}
+                onClose={() => {
+                  setIsBackgroundModalOpen(false);
+                  setMotifEditOnPage(false);
+                  setSelectedMotifIndex(-1);
+                }}
+                templatesContent={
+                  <CardTemplatesPanel
+                    design={currentDesign}
+                    isCurrentPageLandscape={canvasDimensions.width > canvasDimensions.height}
+                    onChangeDesign={handleLiveDesignChange}
+                    onRotateCurrentPage={() => handleRotatePage(currentPage)}
+                    onStartPresetAsNewDoc={handleStartPresetAsNewDoc}
+                    onApplyPresetDesignToPage={handleApplyPresetDesignToPage}
+                  />
+                }
+              />
+            )}
           </div>
         </div>
       )}
@@ -3616,19 +3803,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
         onApplyDecorations={(updatedBytes) => reloadPdfFromBuffer(updatedBytes, currentPage)}
       />
 
-      {/* Page Background Color Modal */}
-      <PageBackgroundModal
-        guidesEnabled={guidesEnabled}
-        isOpen={isBackgroundModalOpen}
-        onPreview={setBackgroundPreview}
-        onClose={() => { setIsBackgroundModalOpen(false); setBackgroundPreview(null); }}
-        currentPage={currentPage}
-        numPages={numPages}
-        aspect={canvasDimensions.width / canvasDimensions.height || 0.707}
-        currentColor={pageBackgrounds[currentPage] || '#FFFFFF'}
-        onApplyBackground={handleApplyBackground}
-        onResetBackground={handleResetBackground}
-      />
+      {/* Page Background Sidebar is docked inside the editor viewport */}
 
       {/* Text suchen und schwärzen */}
       <TextSearchRedactModal

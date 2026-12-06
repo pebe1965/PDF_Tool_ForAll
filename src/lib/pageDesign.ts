@@ -1,4 +1,10 @@
 import festiveMotifs from '../assets/festive-motifs.json';
+import {
+  drawCardLayoutOverlay,
+  type CardFrameStyle,
+  type CardGuidesPrintMode,
+  type CardLayoutId,
+} from './cardTemplates';
 
 export interface Motif {
   symbol: string;
@@ -8,6 +14,8 @@ export interface Motif {
   style?: 'original' | 'silhouette';
   color?: string;
   opacity?: number;
+  /** Drehung in Grad (0..360) */
+  rotation?: number;
 }
 
 export type PaperPattern =
@@ -30,6 +38,14 @@ export interface PageDesign {
   pattern?: PaperPattern;
   /** true (Standard) = Linien werden mit ins PDF gespeichert/gedruckt; false = nur Schreibhilfe im Zeichenmodus */
   patternPrint?: boolean;
+  /** Karten- oder A4-Mehrfachnutzen-Layout (Falt-/Schneidelinien) */
+  cardLayout?: CardLayoutId;
+  /** Wie Falt-/Schneidelinien beim Export gedruckt werden */
+  cardGuidesPrint?: CardGuidesPrintMode;
+  /** Dekorativer Rahmen je Kartenfeld */
+  cardFrame?: CardFrameStyle;
+  /** Farbe des Kartenrahmens */
+  cardFrameColor?: string;
 }
 
 // Earlier projects store a plain hex colour.
@@ -198,6 +214,9 @@ export function drawDesign(
     if (!opacity || !(size > 0)) continue;
     ctx.save();
     ctx.translate(w * motif.x, h * motif.y);
+    if (motif.rotation) {
+      ctx.rotate((motif.rotation * Math.PI) / 180);
+    }
     if (opacity === 1) {
       paintMotif(ctx, motif, size, design.start);
     } else {
@@ -213,6 +232,9 @@ export function drawDesign(
       ctx.drawImage(layer, -size / 2, -size / 2, size, size);
     }
     ctx.restore();
+  }
+  if (design.cardLayout && design.cardLayout !== 'none') {
+    drawCardLayoutOverlay(ctx, design, w, h, { forExport: options?.forExport });
   }
   ctx.restore();
 }
