@@ -116,7 +116,8 @@ export type ShapeType =
   | 'hexagon'
   | 'star'
   | 'badge'
-  | 'heart';
+  | 'heart'
+  | 'line';
 
 export interface ShapeAnnotation {
   id: string;
@@ -145,6 +146,8 @@ export interface ShapeAnnotation {
   rotation?: number;
   /** Optionaler Offset-/Schlagschatten (z. B. Infografik-Karten) */
   hasShadow?: boolean;
+  /** Linienstil für shapeType === 'line' */
+  lineStyle?: 'solid' | 'dashed' | 'dotted';
   /** Pfeilrichtung: 'end' (→), 'start' (←), 'both' (↔) */
   arrowDirection?: 'end' | 'start' | 'both';
   /** Verformbare Kontrollpunkte für Pfeile (relativ zur Box 0..1) */
@@ -205,6 +208,32 @@ export interface FormTextAnnotation extends Omit<HighlightAnnotation, 'type' | '
   showBorder?: boolean;
 }
 
+export interface TableAnnotation {
+  id: string;
+  type: 'table';
+  pageNumber: number; // 1-indexed
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  width: number; // normalized 0..1
+  height: number; // normalized 0..1
+  rows: number; // 1..14
+  cols: number; // 1..12
+  showColHeaders: boolean;
+  colHeaders: string[];
+  showRowHeaders: boolean;
+  rowHeaders: string[];
+  /** Zelleninhalte mit Schlüssel "r-c" (0-basiert) */
+  cells?: Record<string, string>;
+  headerBgColor: string;
+  headerTextColor: string;
+  cellBgColor: string; // 'transparent' oder Hex
+  borderColor: string;
+  borderWidth: number; // 0.5..4
+  fontSize: number; // 7..20
+  /** Zeilenköpfe um -90° gedreht (z. B. Wochentage vertikal wie beim Meal Plan) */
+  rotateRowHeaders?: boolean;
+}
+
 export type Annotation =
   | FormTextAnnotation
   | TextAnnotation
@@ -214,7 +243,8 @@ export type Annotation =
   | HighlightAnnotation
   | RedactionAnnotation
   | ShapeAnnotation
-  | TextArtAnnotation;
+  | TextArtAnnotation
+  | TableAnnotation;
 
 export interface PageMetadata {
   pageNumber: number;

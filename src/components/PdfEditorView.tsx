@@ -66,6 +66,8 @@ import {
   TextCursorInput,
   LayoutTemplate,
   Layers,
+  Table2,
+  Minus,
 } from 'lucide-react';
 import { pdfjsLib } from '../lib/pdfWorker';
 import { AnnotationLayer } from './AnnotationLayer';
@@ -96,6 +98,7 @@ import {
   ShapeAnnotation,
   FreehandDrawingAnnotation,
   TextArtAnnotation,
+  TableAnnotation,
   PdfFormFieldItem,
 } from '../types/pdf';
 import {
@@ -1321,6 +1324,36 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     setActiveTool('select');
   };
 
+  // Insert editable Table / Grid (Planer, Stundenplan, Tabelle)
+  const handleInsertTable = () => {
+    const newTable: TableAnnotation = {
+      id: `table_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+      type: 'table',
+      pageNumber: currentPage,
+      x: 0.08,
+      y: 0.2,
+      width: 0.84,
+      height: 0.45,
+      rows: 5,
+      cols: 4,
+      showColHeaders: true,
+      colHeaders: ['Spalte 1', 'Spalte 2', 'Spalte 3', 'Spalte 4'],
+      showRowHeaders: false,
+      rowHeaders: ['Zeile 1', 'Zeile 2', 'Zeile 3', 'Zeile 4', 'Zeile 5'],
+      cells: {},
+      headerBgColor: '#E2E8F0',
+      headerTextColor: '#1E293B',
+      cellBgColor: '#FFFFFF',
+      borderColor: '#94A3B8',
+      borderWidth: 1,
+      fontSize: 10,
+      rotateRowHeaders: false,
+    };
+    pushAnnotationsChange((prev) => [...prev, newTable]);
+    setSelectedAnnId(newTable.id);
+    setActiveTool('select');
+  };
+
   // Insert pre-formatted text block (Checklist, Bullet list, Numbered list, Heading, Date)
   const handleInsertListTemplate = (
     templateType: 'checklist' | 'bullet' | 'numbered' | 'heading' | 'date'
@@ -1865,7 +1898,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   const handleStartPresetAsNewDoc = async (preset: DesignTemplatePreset) => {
     const hasCustomAnnotations =
       undoStack.length > 0 ||
-      annotations.some((a) => !a.id.startsWith('tpl_text_'));
+      annotations.some((a) => !a.id.startsWith('tpl_text_') && !a.id.startsWith('tpl_table_'));
     if (
       hasCustomAnnotations &&
       !window.confirm(
@@ -1909,10 +1942,18 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
         lineHeight: t.lineHeight,
         backgroundColor: 'transparent',
       }));
+      const starterTables: TableAnnotation[] = (preset.tables || []).map((t, idx) => ({
+        ...t,
+        id: `tpl_table_${Date.now()}_${idx}`,
+        type: 'table',
+        colHeaders: [...(t.colHeaders || [])],
+        rowHeaders: [...(t.rowHeaders || [])],
+        cells: { ...(t.cells || {}) },
+      }));
       setFile(mockFile);
       setDocumentTitle(safeTitle);
       setPageBackgrounds(clonedPages);
-      setAnnotations(starterAnnotations);
+      setAnnotations([...starterAnnotations, ...starterTables]);
       setUndoStack([]);
       setRedoStack([]);
       setSelectedAnnId(null);
@@ -3043,6 +3084,32 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                     >
                       <ArrowRight size={14} className="text-[#0071E3]" />
                       <span>Pfeil</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleInsertShape('line', '#334155', {
+                          strokeWidth: 2,
+                          width: 0.45,
+                          height: 0.03,
+                        })
+                      }
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
+                      title="Trennlinie einfügen (durchgezogen, gestrichelt oder gepunktet, frei drehbar)"
+                    >
+                      <Minus size={14} className="text-slate-700" />
+                      <span>Linie</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleInsertTable}
+                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-teal-400/60 hover:bg-teal-50/60 hover:text-teal-800 transition cursor-pointer"
+                      title="Frei bearbeitbare Tabelle / Planer-Raster einfügen (Spalten, Zeilen, Farben & Inhalte anpassbar)"
+                    >
+                      <Table2 size={14} className="text-teal-600" />
+                      <span>Tabelle</span>
                     </button>
 
                     <button

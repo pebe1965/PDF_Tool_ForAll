@@ -43,11 +43,11 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
   onDuplicate,
   onReorder,
 }) => {
-  const isBoxShape =
-    shape.shapeType !== 'check' &&
-    shape.shapeType !== 'cross' &&
-    shape.shapeType !== 'arrow';
+  const isCheckCross = shape.shapeType === 'check' || shape.shapeType === 'cross';
   const isArrow = shape.shapeType === 'arrow';
+  const isLine = shape.shapeType === 'line';
+  const isBoxShape = !isCheckCross && !isArrow && !isLine;
+  const canRotate = !isCheckCross;
 
   const [showStyleCard, setShowStyleCard] = useState(false);
   const [activeTab, setActiveTab] = useState<StyleTab>(isBoxShape ? 'solid' : 'stroke');
@@ -226,12 +226,40 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
           </>
         )}
 
-        {/* Arrow-specific Controls: Rotate, Direction, Points, Curve */}
-        {isArrow && (
+        {/* Line Style Selector for 'line' */}
+        {isLine && (
           <>
             <div className="w-[1px] h-4 bg-white/20 mx-0.5" />
+            <div className="flex items-center bg-white/10 rounded-lg p-0.5">
+              {(
+                [
+                  { id: 'solid', label: '━━', title: 'Durchgezogen' },
+                  { id: 'dashed', label: '╌╌', title: 'Gestrichelt' },
+                  { id: 'dotted', label: '····', title: 'Gepunktet' },
+                ] as const
+              ).map((st) => (
+                <button
+                  key={st.id}
+                  type="button"
+                  onClick={() => onUpdate({ ...shape, lineStyle: st.id })}
+                  className={`px-1.5 py-0.5 rounded text-[11px] font-bold transition cursor-pointer ${
+                    (shape.lineStyle || 'solid') === st.id
+                      ? 'bg-[#0071E3] text-white'
+                      : 'text-gray-300 hover:text-white'
+                  }`}
+                  title={`Linienstil: ${st.title}`}
+                >
+                  {st.label}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
 
-            {/* Continuous Rotation Slider */}
+        {/* Continuous Rotation Slider for all shapes, lines & arrows */}
+        {canRotate && (
+          <>
+            <div className="w-[1px] h-4 bg-white/20 mx-0.5" />
             <label className="flex items-center gap-1 text-[11px] text-gray-300 select-none">
               <RotateCw size={11} className="text-gray-400" />
               <input
@@ -244,7 +272,7 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
                   onUpdate({ ...shape, rotation: parseInt(e.target.value, 10) })
                 }
                 className="w-16 accent-[#0071E3] cursor-pointer"
-                title="Pfeil stufenlos drehen (-180° bis +180°)"
+                title="Form stufenlos drehen (-180° bis +180°)"
               />
               <button
                 type="button"
@@ -255,7 +283,12 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
                 {rotation}°
               </button>
             </label>
+          </>
+        )}
 
+        {/* Arrow-specific Controls: Direction, Points, Curve */}
+        {isArrow && (
+          <>
             <div className="w-[1px] h-4 bg-white/20 mx-0.5" />
 
             {/* Direction Buttons: →, ←, ↔ */}

@@ -18,6 +18,8 @@ import {
   Trash2,
   Edit3,
   Layers,
+  Table2,
+  Minus,
 } from 'lucide-react';
 import type { Annotation, TextArtAnnotation } from '../types/pdf';
 import { occasions, type Motif } from '../lib/pageDesign';
@@ -85,6 +87,7 @@ function describeAnnotation(ann: Annotation): {
         star: 'Stern',
         badge: 'Siegel / Badge',
         heart: 'Herz',
+        line: 'Trennlinie',
       };
       const icon =
         ann.shapeType === 'circle' ? (
@@ -93,16 +96,30 @@ function describeAnnotation(ann: Annotation): {
           <Triangle size={13} className="text-violet-600" />
         ) : ann.shapeType === 'arrow' ? (
           <ArrowUpRight size={13} className="text-violet-600" />
+        ) : ann.shapeType === 'line' ? (
+          <Minus size={13} className="text-violet-600" />
         ) : (
           <Square size={13} className="text-violet-600" />
         );
       return {
         title: labels[ann.shapeType] || 'Form',
-        subtitle: ann.isFilled ? 'Form (gefüllt)' : 'Form (Kontur)',
+        subtitle:
+          ann.shapeType === 'line'
+            ? 'Linie'
+            : ann.isFilled
+              ? 'Form (gefüllt)'
+              : 'Form (Kontur)',
         swatch: ann.isFilled ? ann.fillColor || ann.color : ann.color,
         icon,
       };
     }
+    case 'table':
+      return {
+        title: `Tabelle (${ann.cols}×${ann.rows})`,
+        subtitle: ann.showColHeaders || ann.showRowHeaders ? 'Tabelle / Planer' : 'Raster',
+        swatch: ann.headerBgColor,
+        icon: <Table2 size={13} className="text-teal-600" />,
+      };
     case 'image':
       return {
         title: ann.name || 'Bild',

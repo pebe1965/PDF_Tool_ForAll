@@ -29,6 +29,7 @@ import {
   PdfDocumentMetadata,
   PageDecorationsConfig,
   RedactionAnnotation,
+  TableAnnotation,
 } from '../types/pdf';
 import { classifyLine } from './a4Pagination';
 import { pdfjsLib } from './pdfWorker';
@@ -211,12 +212,25 @@ async function renderShapeToPngBytes(
     return { bytes, drawWidthPt, drawHeightPt };
   }
 
-  const w = Math.max(48, Math.round(widthPt * scale));
-  const h = Math.max(48, Math.round(heightPt * scale));
+  const rotRad = ((ann.rotation || 0) * Math.PI) / 180;
+  const cosR = Math.abs(Math.cos(rotRad));
+  const sinR = Math.abs(Math.sin(rotRad));
+  const shadowPadPt = ann.hasShadow ? 8 : 0;
+  const drawWidthPt = Math.max(widthPt, widthPt * cosR + heightPt * sinR) + shadowPadPt * 2;
+  const drawHeightPt = Math.max(heightPt, widthPt * sinR + heightPt * cosR) + shadowPadPt * 2;
+
+  const w = Math.max(24, Math.round(widthPt * scale));
+  const h = Math.max(24, Math.round(heightPt * scale));
   const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
+  canvas.width = Math.max(48, Math.round(drawWidthPt * scale));
+  canvas.height = Math.max(48, Math.round(drawHeightPt * scale));
   const ctx = canvas.getContext('2d')!;
+
+  ctx.save();
+  ctx.translate(canvas.width / 2, canvas.height / 2);
+  if (rotRad) ctx.rotate(rotRad);
+  ctx.translate(-w / 2, -h / 2);
+
   ctx.strokeStyle = strokeColor;
   const effectiveStroke = strokeW > 0 ? Math.max(1, strokeW * scale) : 0;
   ctx.lineWidth = effectiveStroke;
@@ -240,14 +254,29 @@ async function renderShapeToPngBytes(
   };
 
   const pad = effectiveStroke > 0 ? effectiveStroke / 2 : 0;
-  if (ann.hasShadow) {
+  if (ann.hasShadow && ann.shapeType !== 'line') {
     ctx.shadowColor = effectiveStroke > 0 ? strokeColor : 'rgba(15, 23, 42, 0.25)';
     ctx.shadowBlur = 0;
     ctx.shadowOffsetX = 4 * scale;
     ctx.shadowOffsetY = 5 * scale;
   }
 
-  if (ann.shapeType === 'check') {
+  if (ann.shapeType === 'line') {
+    const lineStroke = Math.max(1, (strokeW || 2) * scale);
+    ctx.lineWidth = lineStroke;
+    if (ann.lineStyle === 'dashed') {
+      ctx.setLineDash([lineStroke * 4, lineStroke * 2.5]);
+    } else if (ann.lineStyle === 'dotted') {
+      ctx.setLineDash([lineStroke * 0.5, lineStroke * 2.5]);
+    } else {
+      ctx.setLineDash([]);
+    }
+    ctx.beginPath();
+    ctx.moveTo(lineStroke / 2, h / 2);
+    ctx.lineTo(Math.max(lineStroke / 2, w - lineStroke / 2), h / 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  } else if (ann.shapeType === 'check') {
     ctx.lineWidth = Math.max(2, (strokeW || 3) * scale * 1.2);
     ctx.beginPath();
     ctx.moveTo(w * 0.16, h * 0.54);
@@ -314,9 +343,197 @@ async function renderShapeToPngBytes(
     }
   }
 
+  ctx.restore();
+
   const dataUrl = canvas.toDataURL('image/png');
   const bytes = await fetch(dataUrl).then((r) => r.arrayBuffer());
-  return { bytes, drawWidthPt: widthPt, drawHeightPt: heightPt };
+  return { bytes, drawWidthPt, drawHeightPt };
+}
+
+async function renderTableToPngBytes(
+  ann: TableAnnotation,
+  widthPt: number,
+  heightPt: number
+): Promise<ArrayBuffer> {
+  const scale = 3;
+  const w = Math.max(60, Math.round(widthPt * scale));
+  const h = Math.max(40, Math.round(heightPt * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const cols = Math.max(1, Math.min(12, ann.cols || 1));
+  const rows = Math.max(1, Math.min(14, ann.rows || 1));
+  const fontSizePx = Math.max(6, (ann.fontSize || 11) * scale);
+  const borderW = Math.max(0.5, (ann.borderWidth ?? 1) * scale);
+
+  const rowHeaderW = ann.showRowHeaders
+    ? ann.rotateRowHeaders
+      ? Math.min(w * 0.14, Math.max(22 * scale, w * 0.08))
+      : Math.min(w * 0.24, Math.max(44 * scale, w / (cols + 1)))
+    : 0;
+  const colHeaderH = ann.showColHeaders
+    ? Math.min(h * 0.22, Math.max(22 * scale, fontSizePx * 2.1))
+    : 0;
+
+  const gridX = rowHeaderW;
+  const gridY = colHeaderH;
+  const gridW = Math.max(10, w - rowHeaderW);
+  const gridH = Math.max(10, h - colHeaderH);
+  const cellW = gridW / cols;
+  const cellH = gridH / rows;
+
+  // 1. Cell background
+  if (ann.cellBgColor && ann.cellBgColor !== 'transparent') {
+    ctx.fillStyle = ann.cellBgColor;
+    ctx.fillRect(gridX, gridY, gridW, gridH);
+  }
+
+  // 2. Header backgrounds
+  if (ann.showColHeaders) {
+    ctx.fillStyle = ann.headerBgColor || '#F1F5F9';
+    ctx.fillRect(gridX, 0, gridW, colHeaderH);
+  }
+  if (ann.showRowHeaders) {
+    ctx.fillStyle = ann.headerBgColor || '#F1F5F9';
+    ctx.fillRect(0, gridY, rowHeaderW, gridH);
+  }
+  if (ann.showColHeaders && ann.showRowHeaders && !ann.rotateRowHeaders) {
+    ctx.fillStyle = ann.headerBgColor || '#F1F5F9';
+    ctx.fillRect(0, 0, rowHeaderW, colHeaderH);
+  }
+
+  // 3. Grid lines
+  ctx.strokeStyle = ann.borderColor || '#CBD5E1';
+  ctx.lineWidth = borderW;
+  const halfB = borderW / 2;
+
+  // Vertical lines for columns
+  for (let c = 0; c <= cols; c++) {
+    const x = gridX + c * cellW;
+    const clampedX = Math.min(w - halfB, Math.max(halfB, x));
+    ctx.beginPath();
+    ctx.moveTo(clampedX, ann.showColHeaders ? 0 : gridY);
+    ctx.lineTo(clampedX, h);
+    ctx.stroke();
+  }
+  if (ann.showRowHeaders) {
+    ctx.beginPath();
+    ctx.moveTo(halfB, ann.showColHeaders && !ann.rotateRowHeaders ? 0 : gridY);
+    ctx.lineTo(halfB, h);
+    ctx.stroke();
+  }
+
+  // Horizontal lines for rows
+  for (let r = 0; r <= rows; r++) {
+    const y = gridY + r * cellH;
+    const clampedY = Math.min(h - halfB, Math.max(halfB, y));
+    ctx.beginPath();
+    ctx.moveTo(ann.showRowHeaders ? 0 : gridX, clampedY);
+    ctx.lineTo(w, clampedY);
+    ctx.stroke();
+  }
+  if (ann.showColHeaders) {
+    ctx.beginPath();
+    ctx.moveTo(ann.showRowHeaders && !ann.rotateRowHeaders ? 0 : gridX, halfB);
+    ctx.lineTo(w, halfB);
+    ctx.stroke();
+  }
+
+  // 4. Column header labels
+  const fontStack = '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+  if (ann.showColHeaders) {
+    ctx.fillStyle = ann.headerTextColor || '#1E293B';
+    ctx.font = `600 ${fontSizePx}px ${fontStack}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let c = 0; c < cols; c++) {
+      const label = ann.colHeaders?.[c] ?? '';
+      if (!label) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(gridX + c * cellW + 2 * scale, 0, Math.max(4, cellW - 4 * scale), colHeaderH);
+      ctx.clip();
+      ctx.fillText(label, gridX + (c + 0.5) * cellW, colHeaderH / 2);
+      ctx.restore();
+    }
+  }
+
+  // 5. Row header labels
+  if (ann.showRowHeaders) {
+    ctx.fillStyle = ann.headerTextColor || '#1E293B';
+    ctx.font = `600 ${Math.max(6, fontSizePx * (ann.rotateRowHeaders ? 0.9 : 1))}px ${fontStack}`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (let r = 0; r < rows; r++) {
+      const label = ann.rowHeaders?.[r] ?? '';
+      if (!label) continue;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, gridY + r * cellH, rowHeaderW, cellH);
+      ctx.clip();
+      const cx = rowHeaderW / 2;
+      const cy = gridY + (r + 0.5) * cellH;
+      if (ann.rotateRowHeaders) {
+        ctx.translate(cx, cy);
+        ctx.rotate(-Math.PI / 2);
+        ctx.fillText(label, 0, 0);
+      } else {
+        ctx.fillText(label, cx, cy);
+      }
+      ctx.restore();
+    }
+  }
+
+  // 6. Cell text with word-wrap
+  if (ann.cells) {
+    ctx.fillStyle = '#1E293B';
+    ctx.font = `400 ${fontSizePx}px ${fontStack}`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    const padX = 5 * scale;
+    const padY = 4 * scale;
+    const lineH = fontSizePx * 1.3;
+
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const text = ann.cells[`${r}-${c}`];
+        if (!text) continue;
+        const cx = gridX + c * cellW;
+        const cy = gridY + r * cellH;
+        const maxW = Math.max(8, cellW - padX * 2);
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cx + 1, cy + 1, Math.max(1, cellW - 2), Math.max(1, cellH - 2));
+        ctx.clip();
+
+        let cursorY = cy + padY;
+        const paragraphs = text.split('\n');
+        for (const para of paragraphs) {
+          const words = para.split(' ');
+          let line = '';
+          for (let i = 0; i < words.length; i++) {
+            const test = line ? `${line} ${words[i]}` : words[i];
+            if (ctx.measureText(test).width > maxW && line) {
+              ctx.fillText(line, cx + padX, cursorY);
+              line = words[i];
+              cursorY += lineH;
+            } else {
+              line = test;
+            }
+          }
+          ctx.fillText(line, cx + padX, cursorY);
+          cursorY += lineH;
+        }
+        ctx.restore();
+      }
+    }
+  }
+
+  const dataUrl = canvas.toDataURL('image/png');
+  return fetch(dataUrl).then((r) => r.arrayBuffer());
 }
 
 /**
@@ -819,6 +1036,7 @@ export async function applyAnnotationsToPdf(
           (ann.borderRadius || 0) > 0 ||
           ann.fillType === 'gradient' ||
           Boolean(ann.hasShadow) ||
+          Boolean(ann.rotation) ||
           (ann.fillOpacity !== undefined && ann.fillOpacity < 100);
 
         if (ann.shapeType === 'rect' && !hasFancyRectStyle) {
@@ -850,6 +1068,25 @@ export async function applyAnnotationsToPdf(
         }
       } catch (err) {
         console.error('Fehler beim Zeichnen des Symbols:', err);
+        throw err;
+      }
+    } else if (ann.type === 'table') {
+      try {
+        const tblW = ann.width * pageWidth;
+        const tblH = ann.height * pageHeight;
+        const tblX = ann.x * pageWidth;
+        const tblY = pageHeight - ((ann.y + ann.height) * pageHeight);
+
+        const pngBytes = await renderTableToPngBytes(ann, tblW, tblH);
+        const embeddedTable = await pdfDoc.embedPng(pngBytes);
+        page.drawImage(embeddedTable, {
+          x: Math.max(0, tblX),
+          y: Math.max(0, tblY),
+          width: tblW,
+          height: tblH,
+        });
+      } catch (err) {
+        console.error('Fehler beim Zeichnen der Tabelle:', err);
         throw err;
       }
     } else if (ann.type === 'textart') {

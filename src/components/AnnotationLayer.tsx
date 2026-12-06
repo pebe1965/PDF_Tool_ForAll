@@ -55,6 +55,7 @@ import {
   ShapeAnnotation,
   FreehandDrawingAnnotation,
   TextArtAnnotation,
+  TableAnnotation,
   Annotation,
 } from '../types/pdf';
 import { classifyLine } from '../lib/a4Pagination';
@@ -1518,6 +1519,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       | RedactionAnnotation
       | ShapeAnnotation
       | TextArtAnnotation
+      | TableAnnotation
   ) => {
     e.stopPropagation();
     e.preventDefault();
@@ -1656,7 +1658,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
   // Start resizing generic 2D box (Signature, Highlight, Redaction, Shape, TextArt)
   const handlePointerDownBoxResize = (
     e: React.PointerEvent,
-    ann: SignatureAnnotation | FormTextAnnotation | HighlightAnnotation | RedactionAnnotation | ShapeAnnotation | TextArtAnnotation,
+    ann: SignatureAnnotation | FormTextAnnotation | HighlightAnnotation | RedactionAnnotation | ShapeAnnotation | TextArtAnnotation | TableAnnotation,
     resizeType: 'corner' | 'right' | 'bottom' = 'corner'
   ) => {
     e.stopPropagation();
@@ -1722,7 +1724,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
         ann.type === 'redaction' ||
         ann.type === 'image' ||
         ann.type === 'highlight' ||
-        ann.type === 'textart';
+        ann.type === 'textart' ||
+        ann.type === 'table';
       const minX = isFullBleed ? 0 : 0.005;
       const maxX = isFullBleed ? Math.max(0, 1.0 - annWidth) : Math.max(0.005, 0.995 - annWidth);
       const minY = isFullBleed ? 0 : 0.005;
@@ -1759,10 +1762,11 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
         | RedactionAnnotation
         | ShapeAnnotation
         | TextArtAnnotation
+        | TableAnnotation
         | undefined;
       if (!ann) return;
 
-      const isShape = ann.type === 'shape' || ann.type === 'textart';
+      const isShape = ann.type === 'shape' || ann.type === 'textart' || ann.type === 'table';
       const minW = isShape ? 0.02 : 0.04;
       const minH = ann.type === 'highlight' || ann.type === 'redaction' ? 0.015 : 0.02;
 
@@ -2324,7 +2328,37 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 isSelected ? 'ring-2 ring-[#0071E3] ring-offset-2' : 'hover:ring-1 hover:ring-blue-300'
               }`}
             >
-              {sh.shapeType === 'rect' ? (
+              {sh.shapeType === 'line' ? (
+                <div
+                  className="w-full h-full pointer-events-none"
+                  style={{
+                    transform: sh.rotation ? `rotate(${sh.rotation}deg)` : undefined,
+                    transformOrigin: 'center center',
+                  }}
+                >
+                  <svg
+                    viewBox={`0 0 ${Math.max(1, widthPx)} ${Math.max(1, heightPx)}`}
+                    className="w-full h-full overflow-visible pointer-events-none"
+                  >
+                    <line
+                      x1={0}
+                      y1={heightPx / 2}
+                      x2={widthPx}
+                      y2={heightPx / 2}
+                      stroke={strokeC}
+                      strokeWidth={Math.max(1, scaledStroke)}
+                      strokeLinecap="round"
+                      strokeDasharray={
+                        sh.lineStyle === 'dashed'
+                          ? `${Math.max(4, scaledStroke * 4)} ${Math.max(3, scaledStroke * 2.5)}`
+                          : sh.lineStyle === 'dotted'
+                            ? `${Math.max(1, scaledStroke * 0.5)} ${Math.max(3, scaledStroke * 2.5)}`
+                            : undefined
+                      }
+                    />
+                  </svg>
+                </div>
+              ) : sh.shapeType === 'rect' ? (
                 <div
                   className="w-full h-full pointer-events-none"
                   style={{
@@ -2333,6 +2367,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                     boxSizing: 'border-box',
                     borderRadius: `${scaledRadius}px`,
                     boxShadow: sh.hasShadow ? `${4 * (scale || 1)}px ${5 * (scale || 1)}px 0 ${strokeW > 0 ? strokeC : 'rgba(15,23,42,0.22)'}` : undefined,
+                    transform: sh.rotation ? `rotate(${sh.rotation}deg)` : undefined,
+                    transformOrigin: 'center center',
                   }}
                 />
               ) : sh.shapeType === 'circle' ? (
@@ -2343,6 +2379,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                     border: strokeW > 0 ? `${scaledStroke}px solid ${strokeC}` : 'none',
                     boxSizing: 'border-box',
                     boxShadow: sh.hasShadow ? `${4 * (scale || 1)}px ${5 * (scale || 1)}px 0 ${strokeW > 0 ? strokeC : 'rgba(15,23,42,0.22)'}` : undefined,
+                    transform: sh.rotation ? `rotate(${sh.rotation}deg)` : undefined,
+                    transformOrigin: 'center center',
                   }}
                 />
               ) : sh.shapeType === 'triangle' ? (
@@ -2351,6 +2389,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                   className="w-full h-full overflow-visible pointer-events-none"
                   style={{
                     filter: sh.hasShadow ? `drop-shadow(${4 * (scale || 1)}px ${5 * (scale || 1)}px 0 ${strokeW > 0 ? strokeC : 'rgba(15,23,42,0.22)'})` : undefined,
+                    transform: sh.rotation ? `rotate(${sh.rotation}deg)` : undefined,
+                    transformOrigin: 'center center',
                   }}
                 >
                   {sh.isFilled && sh.fillType === 'gradient' && (
@@ -2385,6 +2425,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                   className="w-full h-full overflow-visible pointer-events-none"
                   style={{
                     filter: sh.hasShadow ? `drop-shadow(${4 * (scale || 1)}px ${5 * (scale || 1)}px 0 ${strokeW > 0 ? strokeC : 'rgba(15,23,42,0.22)'})` : undefined,
+                    transform: sh.rotation ? `rotate(${sh.rotation}deg)` : undefined,
+                    transformOrigin: 'center center',
                   }}
                 >
                   {sh.isFilled && sh.fillType === 'gradient' && (
@@ -2541,6 +2583,521 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                   {/* Bottom edge resize handle */}
                   <div
                     onPointerDown={(e) => handlePointerDownBoxResize(e, sh, 'bottom')}
+                    className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-5 h-3 bg-[#0071E3] rounded-sm cursor-s-resize ring-2 ring-white shadow z-30"
+                    title="Höhe anpassen"
+                  />
+                </>
+              )}
+            </div>
+          );
+        }
+
+        if (ann.type === 'table') {
+          const tbl = ann as TableAnnotation;
+          const leftPx = tbl.x * pageWidth;
+          const topPx = tbl.y * pageHeight;
+          const widthPx = tbl.width * pageWidth;
+          const heightPx = tbl.height * pageHeight;
+          const cols = Math.max(1, Math.min(12, tbl.cols || 1));
+          const rows = Math.max(1, Math.min(14, tbl.rows || 1));
+          const fontSizePx = Math.max(7, (tbl.fontSize || 11) * (scale || 1));
+          const borderPx = Math.max(0.5, (tbl.borderWidth ?? 1) * (scale || 1));
+          const rowHeaderPx = tbl.showRowHeaders
+            ? tbl.rotateRowHeaders
+              ? Math.min(widthPx * 0.14, Math.max(22 * (scale || 1), widthPx * 0.08))
+              : Math.min(widthPx * 0.24, Math.max(44 * (scale || 1), widthPx / (cols + 1)))
+            : 0;
+          const colHeaderPx = tbl.showColHeaders
+            ? Math.min(heightPx * 0.22, Math.max(22 * (scale || 1), fontSizePx * 2.1))
+            : 0;
+
+          const updateCols = (nextCols: number) => {
+            const clamped = Math.max(1, Math.min(12, nextCols));
+            const nextHeaders = [...(tbl.colHeaders || [])];
+            while (nextHeaders.length < clamped) nextHeaders.push(`Spalte ${nextHeaders.length + 1}`);
+            onUpdateAnnotation({ ...tbl, cols: clamped, colHeaders: nextHeaders });
+          };
+          const updateRows = (nextRows: number) => {
+            const clamped = Math.max(1, Math.min(14, nextRows));
+            const nextHeaders = [...(tbl.rowHeaders || [])];
+            while (nextHeaders.length < clamped) nextHeaders.push(`Zeile ${nextHeaders.length + 1}`);
+            onUpdateAnnotation({ ...tbl, rows: clamped, rowHeaders: nextHeaders });
+          };
+          const updateColHeader = (c: number, val: string) => {
+            const next = [...(tbl.colHeaders || [])];
+            while (next.length < cols) next.push('');
+            next[c] = val;
+            onUpdateAnnotation({ ...tbl, colHeaders: next });
+          };
+          const updateRowHeader = (r: number, val: string) => {
+            const next = [...(tbl.rowHeaders || [])];
+            while (next.length < rows) next.push('');
+            next[r] = val;
+            onUpdateAnnotation({ ...tbl, rowHeaders: next });
+          };
+          const updateCell = (r: number, c: number, val: string) => {
+            const nextCells = { ...(tbl.cells || {}) };
+            if (val) nextCells[`${r}-${c}`] = val;
+            else delete nextCells[`${r}-${c}`];
+            onUpdateAnnotation({ ...tbl, cells: nextCells });
+          };
+          const applyTablePreset = (presetId: string) => {
+            if (!presetId) return;
+            if (presetId === 'week-cols') {
+              onUpdateAnnotation({
+                ...tbl,
+                cols: 7,
+                rows: Math.max(1, Math.min(6, tbl.rows)),
+                showColHeaders: true,
+                colHeaders: ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'],
+                showRowHeaders: false,
+                rotateRowHeaders: false,
+              });
+            } else if (presetId === 'week-rows') {
+              onUpdateAnnotation({
+                ...tbl,
+                cols: Math.max(1, Math.min(6, tbl.cols || 4)),
+                rows: 7,
+                showColHeaders: true,
+                colHeaders: tbl.colHeaders?.length ? tbl.colHeaders : ['Frühstück', 'Mittag', 'Abend', 'Snacks'],
+                showRowHeaders: true,
+                rowHeaders: ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'],
+                rotateRowHeaders: true,
+              });
+            } else if (presetId === 'months-12') {
+              const months = [
+                'Januar', 'Februar', 'März', 'April',
+                'Mai', 'Juni', 'Juli', 'August',
+                'September', 'Oktober', 'November', 'Dezember',
+              ];
+              const cells: Record<string, string> = {};
+              months.forEach((m, idx) => {
+                cells[`${Math.floor(idx / 4)}-${idx % 4}`] = m;
+              });
+              onUpdateAnnotation({
+                ...tbl,
+                cols: 4,
+                rows: 3,
+                showColHeaders: false,
+                showRowHeaders: false,
+                rotateRowHeaders: false,
+                cells,
+              });
+            } else if (presetId === 'clear') {
+              onUpdateAnnotation({ ...tbl, cells: {} });
+            }
+          };
+
+          const showToolbarBelow = tbl.y < 0.14;
+          const tableSwatches = ['#F1F5F9', '#E9D8D8', '#D8E3DC', '#E0E7FF', '#FEF3C7', '#1E293B'];
+
+          return (
+            <div
+              key={tbl.id}
+              style={{
+                position: 'absolute',
+                left: `${leftPx}px`,
+                top: `${topPx}px`,
+                width: `${widthPx}px`,
+                height: `${heightPx}px`,
+                zIndex: isSelected ? 35 : undefined,
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectAnnotation(tbl.id);
+              }}
+              onPointerDown={(e) => handlePointerDownDrag(e, tbl)}
+              className={`pointer-events-auto touch-none select-none ${
+                isSelected ? 'ring-2 ring-[#0071E3] ring-offset-2' : 'hover:ring-1 hover:ring-blue-300'
+              }`}
+            >
+              {/* Drag Handle Pill when selected */}
+              {isSelected && (
+                <div
+                  onPointerDown={(e) => handlePointerDownDrag(e, tbl)}
+                  className="absolute -top-6 right-0 flex items-center gap-1 px-2 py-0.5 bg-[#0071E3] text-white text-[10px] font-semibold rounded-t-md cursor-move shadow z-40"
+                  title="Tabelle verschieben"
+                >
+                  <Move size={10} />
+                  <span>Verschieben</span>
+                </div>
+              )}
+
+              {/* Interactive Table Grid */}
+              <div
+                className="w-full h-full grid overflow-hidden"
+                style={{
+                  gridTemplateColumns: tbl.showRowHeaders
+                    ? `${rowHeaderPx}px repeat(${cols}, minmax(0, 1fr))`
+                    : `repeat(${cols}, minmax(0, 1fr))`,
+                  gridTemplateRows: tbl.showColHeaders
+                    ? `${colHeaderPx}px repeat(${rows}, minmax(0, 1fr))`
+                    : `repeat(${rows}, minmax(0, 1fr))`,
+                }}
+              >
+                {/* Top-left corner cell */}
+                {tbl.showRowHeaders && tbl.showColHeaders && (
+                  <div
+                    style={{
+                      backgroundColor: tbl.rotateRowHeaders ? 'transparent' : tbl.headerBgColor || '#F1F5F9',
+                      borderRight: `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                      borderBottom: `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                      borderLeft: tbl.rotateRowHeaders ? 'none' : `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                      borderTop: tbl.rotateRowHeaders ? 'none' : `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                    }}
+                  />
+                )}
+
+                {/* Column Headers */}
+                {tbl.showColHeaders &&
+                  Array.from({ length: cols }).map((_, c) => (
+                    <div
+                      key={`ch-${c}`}
+                      style={{
+                        backgroundColor: tbl.headerBgColor || '#F1F5F9',
+                        borderTop: `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                        borderRight: `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                        borderBottom: `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                        borderLeft: !tbl.showRowHeaders && c === 0 ? `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}` : 'none',
+                      }}
+                      className="flex items-center justify-center px-1 min-w-0 overflow-hidden"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        onSelectAnnotation(tbl.id);
+                      }}
+                    >
+                      <input
+                        type="text"
+                        value={tbl.colHeaders?.[c] ?? ''}
+                        onChange={(e) => updateColHeader(c, e.target.value)}
+                        placeholder={`Sp. ${c + 1}`}
+                        style={{
+                          fontSize: `${fontSizePx}px`,
+                          color: tbl.headerTextColor || '#1E293B',
+                        }}
+                        className="w-full bg-transparent text-center font-semibold outline-none truncate"
+                      />
+                    </div>
+                  ))}
+
+                {/* Rows */}
+                {Array.from({ length: rows }).map((_, r) => (
+                  <React.Fragment key={`row-${r}`}>
+                    {tbl.showRowHeaders && (
+                      <div
+                        style={{
+                          backgroundColor: tbl.headerBgColor || '#F1F5F9',
+                          borderLeft: `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                          borderRight: `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                          borderBottom: `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                          borderTop: !tbl.showColHeaders && r === 0 ? `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}` : 'none',
+                        }}
+                        className="flex items-center justify-center overflow-hidden relative"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          onSelectAnnotation(tbl.id);
+                        }}
+                      >
+                        {tbl.rotateRowHeaders ? (
+                          <input
+                            type="text"
+                            value={tbl.rowHeaders?.[r] ?? ''}
+                            onChange={(e) => updateRowHeader(r, e.target.value)}
+                            placeholder={`Z.${r + 1}`}
+                            style={{
+                              fontSize: `${Math.max(6, fontSizePx * 0.9)}px`,
+                              color: tbl.headerTextColor || '#1E293B',
+                              transform: 'rotate(-90deg)',
+                              width: `${Math.max(32, (heightPx - colHeaderPx) / rows)}px`,
+                            }}
+                            className="bg-transparent text-center font-semibold outline-none shrink-0"
+                          />
+                        ) : (
+                          <input
+                            type="text"
+                            value={tbl.rowHeaders?.[r] ?? ''}
+                            onChange={(e) => updateRowHeader(r, e.target.value)}
+                            placeholder={`Zeile ${r + 1}`}
+                            style={{
+                              fontSize: `${fontSizePx}px`,
+                              color: tbl.headerTextColor || '#1E293B',
+                            }}
+                            className="w-full bg-transparent text-center font-semibold outline-none px-1 truncate"
+                          />
+                        )}
+                      </div>
+                    )}
+
+                    {Array.from({ length: cols }).map((__, c) => (
+                      <div
+                        key={`cell-${r}-${c}`}
+                        style={{
+                          backgroundColor:
+                            tbl.cellBgColor && tbl.cellBgColor !== 'transparent'
+                              ? tbl.cellBgColor
+                              : 'transparent',
+                          borderRight: `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                          borderBottom: `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}`,
+                          borderLeft: !tbl.showRowHeaders && c === 0 ? `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}` : 'none',
+                          borderTop: !tbl.showColHeaders && r === 0 ? `${borderPx}px solid ${tbl.borderColor || '#CBD5E1'}` : 'none',
+                        }}
+                        className="min-w-0 min-h-0 overflow-hidden"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          onSelectAnnotation(tbl.id);
+                        }}
+                      >
+                        <textarea
+                          value={tbl.cells?.[`${r}-${c}`] ?? ''}
+                          onChange={(e) => updateCell(r, c, e.target.value)}
+                          style={{
+                            fontSize: `${fontSizePx}px`,
+                            lineHeight: 1.3,
+                            color: '#1E293B',
+                          }}
+                          className="w-full h-full resize-none bg-transparent outline-none p-1 leading-snug"
+                        />
+                      </div>
+                    ))}
+                  </React.Fragment>
+                ))}
+              </div>
+
+              {/* Floating Toolbar when selected */}
+              {isSelected && (
+                <>
+                  <div
+                    className={`absolute ${showToolbarBelow ? 'top-full mt-2' : 'bottom-full mb-7'} left-0 flex flex-col gap-1.5 bg-[#1D1D1F] text-white px-2.5 py-2 rounded-xl shadow-2xl text-[11px] z-50 whitespace-nowrap border border-white/10`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    {/* Row 1: Columns, Rows, Header Toggles, Quick Presets */}
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1 bg-white/10 px-1.5 py-0.5 rounded-lg">
+                        <span className="text-gray-300">Spalten</span>
+                        <button
+                          type="button"
+                          onClick={() => updateCols(cols - 1)}
+                          className="p-0.5 hover:bg-white/20 rounded cursor-pointer"
+                          title="Spalte entfernen"
+                        >
+                          <Minus size={11} />
+                        </button>
+                        <span className="font-mono font-bold w-4 text-center">{cols}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateCols(cols + 1)}
+                          className="p-0.5 hover:bg-white/20 rounded cursor-pointer"
+                          title="Spalte hinzufügen"
+                        >
+                          <Plus size={11} />
+                        </button>
+                      </div>
+
+                      <div className="flex items-center gap-1 bg-white/10 px-1.5 py-0.5 rounded-lg">
+                        <span className="text-gray-300">Zeilen</span>
+                        <button
+                          type="button"
+                          onClick={() => updateRows(rows - 1)}
+                          className="p-0.5 hover:bg-white/20 rounded cursor-pointer"
+                          title="Zeile entfernen"
+                        >
+                          <Minus size={11} />
+                        </button>
+                        <span className="font-mono font-bold w-4 text-center">{rows}</span>
+                        <button
+                          type="button"
+                          onClick={() => updateRows(rows + 1)}
+                          className="p-0.5 hover:bg-white/20 rounded cursor-pointer"
+                          title="Zeile hinzufügen"
+                        >
+                          <Plus size={11} />
+                        </button>
+                      </div>
+
+                      <label className="flex items-center gap-1 cursor-pointer text-gray-200">
+                        <input
+                          type="checkbox"
+                          checked={tbl.showColHeaders}
+                          onChange={(e) => onUpdateAnnotation({ ...tbl, showColHeaders: e.target.checked })}
+                        />
+                        <span>Kopfzeile</span>
+                      </label>
+
+                      <label className="flex items-center gap-1 cursor-pointer text-gray-200">
+                        <input
+                          type="checkbox"
+                          checked={tbl.showRowHeaders}
+                          onChange={(e) => onUpdateAnnotation({ ...tbl, showRowHeaders: e.target.checked })}
+                        />
+                        <span>Randspalte</span>
+                      </label>
+
+                      {tbl.showRowHeaders && (
+                        <label className="flex items-center gap-1 cursor-pointer text-gray-200" title="Randspalte um 90° drehen (z. B. Wochentage)">
+                          <input
+                            type="checkbox"
+                            checked={!!tbl.rotateRowHeaders}
+                            onChange={(e) => onUpdateAnnotation({ ...tbl, rotateRowHeaders: e.target.checked })}
+                          />
+                          <span>Hochkant</span>
+                        </label>
+                      )}
+
+                      <select
+                        value=""
+                        onChange={(e) => applyTablePreset(e.target.value)}
+                        className="bg-white/15 text-white rounded-lg px-1.5 py-0.5 text-[11px] cursor-pointer outline-none"
+                        title="Tabelle mit 1 Klick füllen"
+                      >
+                        <option value="" className="text-black">Füllen…</option>
+                        <option value="week-cols" className="text-black">Wochentage (Spalten Mo–So)</option>
+                        <option value="week-rows" className="text-black">Wochentage (Zeilen Mo–So)</option>
+                        <option value="months-12" className="text-black">12 Monate (4×3)</option>
+                        <option value="clear" className="text-black">Alle Zellen leeren</option>
+                      </select>
+                    </div>
+
+                    {/* Row 2: Colors, Cell BG, Font Size, Layer/Duplicate/Delete */}
+                    <div className="flex items-center gap-2 pt-1 border-t border-white/10">
+                      <div className="flex items-center gap-1">
+                        <span className="text-gray-400">Kopf:</span>
+                        {tableSwatches.map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() =>
+                              onUpdateAnnotation({
+                                ...tbl,
+                                headerBgColor: hex,
+                                headerTextColor: hex === '#1E293B' ? '#FFFFFF' : '#1E293B',
+                              })
+                            }
+                            style={{ backgroundColor: hex }}
+                            className={`w-4 h-4 rounded-full border cursor-pointer ${
+                              tbl.headerBgColor === hex ? 'ring-2 ring-[#0071E3] border-white' : 'border-white/40'
+                            }`}
+                            title={`Kopffarbe ${hex}`}
+                          />
+                        ))}
+                        <input
+                          type="color"
+                          value={tbl.headerBgColor || '#F1F5F9'}
+                          onChange={(e) => onUpdateAnnotation({ ...tbl, headerBgColor: e.target.value })}
+                          className="w-4 h-4 rounded cursor-pointer border-0 bg-transparent"
+                          title="Eigene Kopffarbe"
+                        />
+                      </div>
+
+                      <label className="flex items-center gap-1 text-gray-400">
+                        <span>Linien</span>
+                        <input
+                          type="color"
+                          value={tbl.borderColor || '#CBD5E1'}
+                          onChange={(e) => onUpdateAnnotation({ ...tbl, borderColor: e.target.value })}
+                          className="w-4 h-4 rounded cursor-pointer border-0 bg-transparent"
+                          title="Linienfarbe"
+                        />
+                      </label>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateAnnotation({
+                            ...tbl,
+                            cellBgColor: tbl.cellBgColor === '#FFFFFF' ? 'transparent' : '#FFFFFF',
+                          })
+                        }
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-medium cursor-pointer ${
+                          tbl.cellBgColor === '#FFFFFF'
+                            ? 'bg-white text-black'
+                            : 'bg-white/10 text-gray-300 hover:bg-white/20'
+                        }`}
+                        title="Zellenhintergrund zwischen Weiß und Transparent wechseln"
+                      >
+                        {tbl.cellBgColor === '#FFFFFF' ? 'Zellen: Weiß' : 'Zellen: Transp.'}
+                      </button>
+
+                      <div className="flex items-center gap-0.5 bg-white/10 px-1 py-0.5 rounded-lg">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateAnnotation({ ...tbl, fontSize: Math.max(7, (tbl.fontSize || 11) - 1) })
+                          }
+                          className="p-0.5 hover:bg-white/20 rounded cursor-pointer"
+                          title="Schrift kleiner"
+                        >
+                          <Minus size={10} />
+                        </button>
+                        <span className="font-mono text-[10px] px-1">{tbl.fontSize || 11}pt</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateAnnotation({ ...tbl, fontSize: Math.min(20, (tbl.fontSize || 11) + 1) })
+                          }
+                          className="p-0.5 hover:bg-white/20 rounded cursor-pointer"
+                          title="Schrift größer"
+                        >
+                          <Plus size={10} />
+                        </button>
+                      </div>
+
+                      <div className="w-[1px] h-3.5 bg-white/20" />
+
+                      {onDuplicateAnnotation && (
+                        <button
+                          type="button"
+                          onClick={() => onDuplicateAnnotation(tbl)}
+                          className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                          title="Tabelle duplizieren"
+                        >
+                          <Copy size={12} />
+                        </button>
+                      )}
+                      {onReorderAnnotation && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onReorderAnnotation(tbl.id, 'sendToBack')}
+                            className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                            title="Ganz nach hinten"
+                          >
+                            <ArrowDown size={12} />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onReorderAnnotation(tbl.id, 'bringToFront')}
+                            className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                            title="Ganz nach vorne"
+                          >
+                            <ArrowUp size={12} />
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => onDeleteAnnotation(tbl.id)}
+                        className="p-1 hover:bg-red-500 rounded text-red-300 hover:text-white cursor-pointer"
+                        title="Tabelle löschen"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Resize handles */}
+                  <div
+                    onPointerDown={(e) => handlePointerDownBoxResize(e, tbl, 'corner')}
+                    className="absolute -bottom-2 -right-2 w-4 h-4 bg-[#0071E3] rounded-full cursor-se-resize ring-2 ring-white shadow z-30"
+                    title="Größe anpassen (Ecke)"
+                  />
+                  <div
+                    onPointerDown={(e) => handlePointerDownBoxResize(e, tbl, 'right')}
+                    className="absolute top-1/2 -right-1.5 -translate-y-1/2 w-3 h-5 bg-[#0071E3] rounded-sm cursor-e-resize ring-2 ring-white shadow z-30"
+                    title="Breite anpassen"
+                  />
+                  <div
+                    onPointerDown={(e) => handlePointerDownBoxResize(e, tbl, 'bottom')}
                     className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-5 h-3 bg-[#0071E3] rounded-sm cursor-s-resize ring-2 ring-white shadow z-30"
                     title="Höhe anpassen"
                   />
