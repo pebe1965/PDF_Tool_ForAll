@@ -5,7 +5,6 @@ import {
   Grid2x2,
   Sparkles,
   RotateCw,
-  FilePlus2,
   Paintbrush,
   XCircle,
 } from 'lucide-react';
@@ -22,6 +21,7 @@ import {
 import type { PageDesign } from '../lib/pageDesign';
 
 interface CardTemplatesPanelProps {
+  currentPage: number;
   design: PageDesign;
   isCurrentPageLandscape: boolean;
   onChangeDesign: (patch: Partial<PageDesign>) => void;
@@ -100,6 +100,7 @@ const OCCASION_FILTERS = [
 ];
 
 export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
+  currentPage,
   design,
   isCurrentPageLandscape,
   onChangeDesign,
@@ -109,7 +110,6 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
 }) => {
   const [section, setSection] = useState<'presets' | 'fold' | 'grid'>('presets');
   const [occasionFilter, setOccasionFilter] = useState('Alle');
-  const [expandedPresetId, setExpandedPresetId] = useState<string | null>(null);
 
   const activeLayoutId: CardLayoutId = design.cardLayout ?? 'none';
   const activeLayout = activeLayoutId !== 'none' ? CARD_LAYOUT_MAP.get(activeLayoutId) : undefined;
@@ -300,77 +300,57 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
             ))}
           </div>
 
-          <div className="space-y-2">
-            {filteredPresets.map((preset) => {
-              const isExpanded = expandedPresetId === preset.id;
-              return (
-                <div
-                  key={preset.id}
-                  className="rounded-xl border border-slate-200 bg-white overflow-hidden hover:border-violet-300 transition"
-                >
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setExpandedPresetId(isExpanded ? null : preset.id)
-                    }
-                    className="w-full text-left p-2.5 flex items-center gap-2.5 cursor-pointer"
-                  >
-                    <div
-                      className="w-11 h-11 rounded-lg shrink-0 border border-black/10 shadow-2xs flex items-center justify-center text-lg"
-                      style={{ background: preset.previewGradient }}
-                    >
-                      {preset.pages[1]?.motifs[0]?.symbol &&
-                      preset.pages[1].motifs[0].symbol !== 'Christbaumkugel'
-                        ? preset.pages[1].motifs[0].symbol
-                        : '✨'}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-bold text-slate-900 truncate">
-                          {preset.name}
-                        </span>
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 shrink-0">
-                          {preset.badge}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                        {preset.subtitle}
-                      </p>
-                    </div>
-                  </button>
+          <p className="text-[11px] text-slate-500 leading-snug">
+            Klick öffnet die Vorlage komplett im passenden Format (inkl. Text). Mit <Paintbrush size={11} className="inline -mt-0.5 text-violet-600" /> übernimmst du nur Hintergrund &amp; Motive auf Seite {currentPage}.
+          </p>
 
-                  {isExpanded && (
-                    <div className="px-2.5 pb-2.5 pt-1 border-t border-slate-100 bg-slate-50/70 flex flex-col gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onStartPresetAsNewDoc(preset);
-                          setExpandedPresetId(null);
-                        }}
-                        className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-[#0071E3] hover:bg-[#0077ED] text-white text-[11px] font-semibold transition cursor-pointer"
-                      >
-                        <FilePlus2 size={13} />
-                        <span>
-                          Neu starten ({preset.orientation === 'landscape' ? 'A4 quer' : 'A4 hoch'}
-                          {preset.pageCount > 1 ? `, ${preset.pageCount} Seiten` : ''}, inkl. Text)
-                        </span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onApplyPresetDesignToPage(preset);
-                          setExpandedPresetId(null);
-                        }}
-                        className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg bg-white hover:bg-violet-50 border border-slate-200 text-slate-700 hover:text-violet-700 text-[11px] font-semibold transition cursor-pointer"
-                      >
-                        <Paintbrush size={13} />
-                        <span>Nur Design auf aktuelle Seite anwenden</span>
-                      </button>
+          <div className="space-y-2">
+            {filteredPresets.map((preset) => (
+              <div
+                key={preset.id}
+                className="rounded-xl border border-slate-200 bg-white overflow-hidden hover:border-violet-400 hover:shadow-xs transition flex items-stretch"
+              >
+                <button
+                  type="button"
+                  onClick={() => onStartPresetAsNewDoc(preset)}
+                  title={`Vorlage „${preset.name}“ komplett öffnen (${preset.orientation === 'landscape' ? 'A4 quer' : 'A4 hoch'}${preset.pageCount > 1 ? `, ${preset.pageCount} Seiten` : ''})`}
+                  className="flex-1 min-w-0 text-left p-2.5 flex items-center gap-2.5 cursor-pointer hover:bg-violet-50/40 transition"
+                >
+                  <div
+                    className="w-11 h-11 rounded-lg shrink-0 border border-black/10 shadow-2xs flex items-center justify-center text-lg"
+                    style={{ background: preset.previewGradient }}
+                  >
+                    {preset.pages[1]?.motifs[0]?.symbol &&
+                    preset.pages[1].motifs[0].symbol !== 'Christbaumkugel'
+                      ? preset.pages[1].motifs[0].symbol
+                      : '✨'}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="font-bold text-slate-900 truncate">
+                        {preset.name}
+                      </span>
+                      <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-600 shrink-0">
+                        {preset.badge}
+                      </span>
                     </div>
-                  )}
-                </div>
-              );
-            })}
+                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {preset.subtitle}
+                    </p>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onApplyPresetDesignToPage(preset)}
+                  title={`Nur Hintergrund & Motive auf Seite ${currentPage} anwenden (Text & andere Seiten bleiben unverändert)`}
+                  aria-label={`Nur Hintergrund von ${preset.name} auf Seite ${currentPage} anwenden`}
+                  className="px-2.5 border-l border-slate-100 text-slate-400 hover:text-violet-700 hover:bg-violet-50 flex items-center justify-center transition cursor-pointer shrink-0"
+                >
+                  <Paintbrush size={14} />
+                </button>
+              </div>
+            ))}
           </div>
         </div>
       )}

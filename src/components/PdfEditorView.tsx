@@ -1842,9 +1842,22 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     });
   };
 
+  const fitTemplateToViewport = (landscape: boolean) => {
+    const container = viewportScrollRef.current;
+    const pageW = landscape ? 841.89 : 595.28;
+    const pageH = landscape ? 595.28 : 841.89;
+    const availW = Math.max(300, (container?.clientWidth || window.innerWidth - 520) - 64);
+    const availH = Math.max(300, (container?.clientHeight || window.innerHeight - 160) - 64);
+    const fit = Math.min(availW / pageW, availH / pageH, 1.25);
+    setScale(Math.max(0.55, Number(fit.toFixed(2))));
+  };
+
   const handleStartPresetAsNewDoc = async (preset: DesignTemplatePreset) => {
+    const hasCustomAnnotations =
+      undoStack.length > 0 ||
+      annotations.some((a) => !a.id.startsWith('tpl_text_'));
     if (
-      annotations.length > 0 &&
+      hasCustomAnnotations &&
       !window.confirm(
         `Aktuelles Dokument ersetzen und die Vorlage „${preset.name}“ als neues Dokument öffnen?`
       )
@@ -1892,6 +1905,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
       setRedoStack([]);
       setSelectedAnnId(null);
       setSelectedMotifIndex(-1);
+      fitTemplateToViewport(preset.orientation === 'landscape');
       await reloadPdfFromBuffer(blankBytes, 1);
     } catch (err) {
       console.error('Fehler beim Laden der Designvorlage:', err);
@@ -1905,7 +1919,13 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     const firstPage = preset.pages[1];
     if (!firstPage) return;
     handleLiveDesignChange({
-      ...firstPage,
+      start: firstPage.start,
+      end: firstPage.end,
+      gradient: firstPage.gradient,
+      opacity: firstPage.opacity,
+      intensity: firstPage.intensity,
+      cardFrame: firstPage.cardFrame,
+      cardFrameColor: firstPage.cardFrameColor,
       motifs: firstPage.motifs.map((m) => ({ ...m })),
     });
     setSelectedMotifIndex(-1);
@@ -3757,6 +3777,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 }}
                 templatesContent={
                   <CardTemplatesPanel
+                    currentPage={currentPage}
                     design={currentDesign}
                     isCurrentPageLandscape={canvasDimensions.width > canvasDimensions.height}
                     onChangeDesign={handleLiveDesignChange}
