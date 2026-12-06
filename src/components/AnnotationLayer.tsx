@@ -1811,10 +1811,15 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
         }
 
         if (ann.type === 'form-text') {
+          const hasBorder = ann.showBorder !== false;
           return (
             <div key={ann.id} onPointerDown={e => handlePointerDownDrag(e, ann)}
               onClick={e => { e.stopPropagation(); onSelectAnnotation(ann.id); }}
-              className={`absolute pointer-events-auto cursor-move touch-none border border-slate-500 bg-white text-slate-600 ${isSelected ? 'ring-2 ring-blue-500' : ''}`}
+              className={`absolute pointer-events-auto cursor-move touch-none text-slate-600 ${
+                hasBorder
+                  ? 'border border-slate-500 bg-white'
+                  : 'border border-dashed border-slate-300 bg-white/60'
+              } ${isSelected ? 'ring-2 ring-blue-500' : ''}`}
               style={{ left: ann.x * pageWidth, top: ann.y * pageHeight, width: ann.width * pageWidth, height: ann.height * pageHeight }}>
               <span className="block truncate px-1 text-xs">{ann.name || 'Formularfeld'}</span>
               {isSelected && <>
@@ -1822,8 +1827,10 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                   onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
                   <input aria-label="Feldname" placeholder="Feldname" className="w-24 rounded text-black px-1.5 py-0.5"
                     value={ann.name} onChange={e => onUpdateAnnotation({ ...ann, name: e.target.value })} />
-                  <label className="flex items-center gap-1"><input type="checkbox" checked={ann.multiline}
+                  <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={ann.multiline}
                     onChange={e => onUpdateAnnotation({ ...ann, multiline: e.target.checked })} />Mehrzeilig</label>
+                  <label className="flex items-center gap-1 cursor-pointer" title="Rahmen im gespeicherten PDF anzeigen oder ausblenden"><input type="checkbox" checked={hasBorder}
+                    onChange={e => onUpdateAnnotation({ ...ann, showBorder: e.target.checked })} />Rahmen</label>
                   {onReorderAnnotation && (
                     <>
                       <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />

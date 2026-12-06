@@ -167,6 +167,8 @@ export interface FormTextAnnotation extends Omit<HighlightAnnotation, 'type' | '
   type: 'form-text';
   name: string;
   multiline: boolean;
+  /** true (Standard) = Rahmen im PDF anzeigen; false = rahmenlos (ideal für Briefköpfe) */
+  showBorder?: boolean;
 }
 
 export type Annotation =

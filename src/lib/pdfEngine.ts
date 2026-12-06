@@ -631,6 +631,7 @@ export async function applyAnnotationsToPdf(
       fontCache.set('__form_helvetica__', formFont);
       const left = ann.x * view.width;
       const bottom = (1 - ann.y - ann.height) * view.height;
+      const showBorder = ann.showBorder !== false;
       field.addToPage(page, {
         x: view.x + view.a * left + view.c * bottom,
         y: view.y + view.b * left + view.d * bottom,
@@ -639,9 +640,9 @@ export async function applyAnnotationsToPdf(
         rotate: degrees(view.angle),
         font: formFont,
         textColor: rgb(0.06, 0.09, 0.16),
-        backgroundColor: rgb(1, 1, 1),
-        borderWidth: 0.75,
-        borderColor: rgb(.4, .45, .5),
+        backgroundColor: showBorder ? rgb(1, 1, 1) : undefined,
+        borderWidth: showBorder ? 0.75 : 0,
+        borderColor: showBorder ? rgb(.4, .45, .5) : undefined,
       });
       field.setFontSize(fontSize);
       field.updateAppearances(formFont);
