@@ -14,7 +14,9 @@ export type CardLayoutId =
   | 'grid-3x-voucher'
   | 'grid-4x-tent'
   | 'grid-10x-business'
-  | 'grid-8x-tags';
+  | 'grid-8x-tags'
+  | 'letter-din5008-b'
+  | 'letter-din5008-a';
 
 export type CardGuidesPrintMode = 'screen-only' | 'edge-marks' | 'full-lines';
 export type CardFrameStyle = 'none' | 'thin' | 'double' | 'rounded' | 'dashed';
@@ -39,7 +41,7 @@ export interface GuideLine {
 
 export interface CardLayoutDefinition {
   id: CardLayoutId;
-  category: 'fold' | 'grid';
+  category: 'fold' | 'grid' | 'letter';
   name: string;
   shortDesc: string;
   orientation: 'portrait' | 'landscape';
@@ -291,11 +293,297 @@ export const CARD_LAYOUTS: CardLayoutDefinition[] = [
     ],
     zones: tagZones,
   },
+
+  // --- Gruppe C: Briefbögen nach DIN 5008 ---
+  {
+    id: 'letter-din5008-b',
+    category: 'letter',
+    name: 'Briefbogen DIN 5008 Form B',
+    shortDesc: 'Standard (45 mm Briefkopf, Faltmarken 105 / 210 mm)',
+    orientation: 'portrait',
+    recommendedPages: 1,
+    defaultGuidesPrint: 'edge-marks',
+    lines: [
+      { kind: 'fold', orientation: 'h', pos: 105 / 297, from: 0, to: 0.14 },
+      { kind: 'fold', orientation: 'h', pos: 148.5 / 297, from: 0, to: 0.18 },
+      { kind: 'fold', orientation: 'h', pos: 210 / 297, from: 0, to: 0.14 },
+    ],
+    zones: [{ x: 0, y: 0, w: 1, h: 1 }],
+  },
+  {
+    id: 'letter-din5008-a',
+    category: 'letter',
+    name: 'Briefbogen DIN 5008 Form A',
+    shortDesc: 'Kompakt (27 mm Briefkopf, Faltmarken 87 / 192 mm)',
+    orientation: 'portrait',
+    recommendedPages: 1,
+    defaultGuidesPrint: 'edge-marks',
+    lines: [
+      { kind: 'fold', orientation: 'h', pos: 87 / 297, from: 0, to: 0.14 },
+      { kind: 'fold', orientation: 'h', pos: 148.5 / 297, from: 0, to: 0.18 },
+      { kind: 'fold', orientation: 'h', pos: 192 / 297, from: 0, to: 0.14 },
+    ],
+    zones: [{ x: 0, y: 0, w: 1, h: 1 }],
+  },
 ];
 
 export const CARD_LAYOUT_MAP = new Map<CardLayoutId, CardLayoutDefinition>(
   CARD_LAYOUTS.map((l) => [l.id, l])
 );
+
+/**
+ * Zeichnet millimetergenaue DIN-5008-Briefbogen-Hilfen (Form B oder Form A):
+ * - Am Bildschirm: Briefkopf-Zone, Absenderzeile, 85×45 mm Adress-Sichtfenster,
+ *   Infoblock, Satzspiegel-Ränder (25 / 20 mm), Fußzeile + Falt- & Lochmarken.
+ * - Beim Export: je nach cardGuidesPrint entweder nichts (screen-only),
+ *   echte DIN-Falt- & Lochmarken links (edge-marks) oder zusätzlich dezente
+ *   Fenster-Eckmarkierungen (full-lines).
+ */
+function drawDin5008Overlay(
+  ctx: CanvasRenderingContext2D,
+  form: 'A' | 'B',
+  design: PageDesign,
+  w: number,
+  h: number,
+  forExport: boolean
+) {
+  const mmX = (mm: number) => (mm / 210) * w;
+  const mmY = (mm: number) => (mm / 297) * h;
+  const scaleUnit = Math.min(w, h) / 600;
+  const printMode: CardGuidesPrintMode = design.cardGuidesPrint ?? 'edge-marks';
+
+  // Exakte DIN-5008-Maße in mm
+  const headerH = form === 'B' ? 45 : 27;
+  const addrTop = headerH;
+  const senderBottom = addrTop + 5; // Rücksendezeile 5 mm hoch
+  const recipientTop = addrTop + 17.7; // Empfängeradresse ab +17,7 mm
+  const addrBottom = addrTop + 45; // Sichtfenster 45 mm hoch
+  const infoTop = form === 'B' ? 50 : 32;
+  const textTop = form === 'B' ? 98.5 : 80.5;
+  const fold1 = form === 'B' ? 105 : 87;
+  const punch = 148.5;
+  const fold2 = form === 'B' ? 210 : 192;
+
+  ctx.save();
+
+  // 1. Optionaler dekorativer Seitenrahmen (wird immer mitgedruckt)
+  const frameStyle: CardFrameStyle = design.cardFrame ?? 'none';
+  if (frameStyle !== 'none') {
+    const frameColor = design.cardFrameColor ?? '#94A3B8';
+    const rx = mmX(12);
+    const ry = mmY(10);
+    const rw = w - mmX(24);
+    const rh = h - mmY(20);
+    ctx.save();
+    ctx.strokeStyle = frameColor;
+    ctx.lineWidth = Math.max(1, 1.3 * scaleUnit);
+    if (frameStyle === 'dashed') ctx.setLineDash([6 * scaleUnit, 4 * scaleUnit]);
+    if (frameStyle === 'rounded') {
+      ctx.beginPath();
+      ctx.roundRect(rx, ry, rw, rh, 12 * scaleUnit);
+      ctx.stroke();
+    } else {
+      ctx.strokeRect(rx, ry, rw, rh);
+      if (frameStyle === 'double') {
+        const inset = Math.max(3, 4 * scaleUnit);
+        ctx.lineWidth = Math.max(0.75, 0.9 * scaleUnit);
+        ctx.strokeRect(rx + inset, ry + inset, rw - inset * 2, rh - inset * 2);
+      }
+    }
+    ctx.restore();
+  }
+
+  // 2. DIN-5008-Faltmarken & Lochmarke (links am Rand)
+  const shouldDrawFoldMarks = !forExport || printMode !== 'screen-only';
+  if (shouldDrawFoldMarks) {
+    const marks = [
+      { mm: fold1, lenMm: 5.5, label: `Faltmarke 1 (${fold1} mm)` },
+      { mm: punch, lenMm: 8, label: `Lochmarke (148,5 mm)` },
+      { mm: fold2, lenMm: 5.5, label: `Faltmarke 2 (${fold2} mm)` },
+    ];
+    ctx.save();
+    ctx.strokeStyle = forExport ? 'rgba(71, 85, 105, 0.75)' : 'rgba(124, 58, 237, 0.85)';
+    ctx.lineWidth = Math.max(0.8, (forExport ? 0.85 : 1.35) * scaleUnit);
+    for (const m of marks) {
+      const y = Math.round(mmY(m.mm)) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(mmX(3), y);
+      ctx.lineTo(mmX(3 + m.lenMm), y);
+      ctx.stroke();
+
+      if (!forExport) {
+        // Dezente gestrichelte Verlängerung & Maß-Hinweis nur am Bildschirm
+        ctx.save();
+        ctx.strokeStyle = 'rgba(124, 58, 237, 0.22)';
+        ctx.lineWidth = Math.max(0.7, 0.9 * scaleUnit);
+        ctx.setLineDash([4 * scaleUnit, 4 * scaleUnit]);
+        ctx.beginPath();
+        ctx.moveTo(mmX(3 + m.lenMm + 1), y);
+        ctx.lineTo(w - mmX(10), y);
+        ctx.stroke();
+
+        const fs = Math.max(8, Math.round(8.5 * scaleUnit));
+        ctx.font = `600 ${fs}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+        ctx.fillStyle = 'rgba(109, 40, 217, 0.78)';
+        ctx.textBaseline = 'bottom';
+        ctx.fillText(m.label, mmX(3), y - 2 * scaleUnit);
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  // 3. Optionale dezente Eckmarken des Adress-Sichtfensters im Druck (nur bei full-lines)
+  if (forExport && printMode === 'full-lines') {
+    const x1 = mmX(20);
+    const x2 = mmX(105);
+    const y1 = mmY(addrTop);
+    const y2 = mmY(addrBottom);
+    const corner = mmX(4);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
+    ctx.lineWidth = Math.max(0.6, 0.75 * scaleUnit);
+    ctx.beginPath();
+    // Oben links
+    ctx.moveTo(x1, y1 + corner); ctx.lineTo(x1, y1); ctx.lineTo(x1 + corner, y1);
+    // Oben rechts
+    ctx.moveTo(x2 - corner, y1); ctx.lineTo(x2, y1); ctx.lineTo(x2, y1 + corner);
+    // Unten links
+    ctx.moveTo(x1, y2 - corner); ctx.lineTo(x1, y2); ctx.lineTo(x1 + corner, y2);
+    // Unten rechts
+    ctx.moveTo(x2 - corner, y2); ctx.lineTo(x2, y2); ctx.lineTo(x2, y2 - corner);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // 4. Bildschirm-Designer-Hilfen (Zonen, Absenderzeile, Sichtfenster, Satzspiegel) – NIE im Export!
+  if (!forExport) {
+    const drawGuideBox = (
+      xMm: number,
+      yMm: number,
+      wMm: number,
+      hMm: number,
+      label: string,
+      fill: string,
+      stroke: string,
+      textColor: string,
+      dashed = true
+    ) => {
+      const rx = mmX(xMm);
+      const ry = mmY(yMm);
+      const rw = mmX(wMm);
+      const rh = mmY(hMm);
+      ctx.save();
+      ctx.fillStyle = fill;
+      ctx.fillRect(rx, ry, rw, rh);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = Math.max(0.8, 1.05 * scaleUnit);
+      if (dashed) ctx.setLineDash([4 * scaleUnit, 3 * scaleUnit]);
+      ctx.strokeRect(rx, ry, rw, rh);
+
+      const fs = Math.max(8, Math.round(9 * scaleUnit));
+      ctx.font = `600 ${fs}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.fillStyle = textColor;
+      ctx.textBaseline = 'top';
+      ctx.fillText(label, rx + 5 * scaleUnit, ry + 3 * scaleUnit);
+      ctx.restore();
+    };
+
+    // Satzspiegel-Randlinien (links 25 mm, rechts 20 mm -> x = 190 mm)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
+    ctx.lineWidth = Math.max(0.7, 0.9 * scaleUnit);
+    ctx.setLineDash([3 * scaleUnit, 4 * scaleUnit]);
+    ctx.beginPath();
+    ctx.moveTo(mmX(25), 0); ctx.lineTo(mmX(25), h);
+    ctx.moveTo(mmX(190), 0); ctx.lineTo(mmX(190), h);
+    ctx.stroke();
+    ctx.restore();
+
+    // Briefkopf-Zone
+    drawGuideBox(
+      25,
+      8,
+      165,
+      headerH - 11,
+      `Briefkopf · Logo & Absender (0–${headerH} mm)`,
+      'rgba(59, 130, 246, 0.05)',
+      'rgba(59, 130, 246, 0.42)',
+      'rgba(30, 64, 175, 0.78)'
+    );
+
+    // Sichtfenster-Außenrahmen (20..105 mm, 45 mm hoch)
+    ctx.save();
+    ctx.strokeStyle = 'rgba(14, 116, 144, 0.6)';
+    ctx.lineWidth = Math.max(1, 1.2 * scaleUnit);
+    ctx.setLineDash([5 * scaleUnit, 3 * scaleUnit]);
+    ctx.strokeRect(mmX(20), mmY(addrTop), mmX(85), mmY(45));
+    ctx.restore();
+
+    // Absenderzeile im Fenster (oben 5 mm)
+    drawGuideBox(
+      25,
+      addrTop,
+      80,
+      senderBottom - addrTop,
+      `Absenderzeile (${addrTop}–${senderBottom} mm, ca. 7–8 pt)`,
+      'rgba(245, 158, 11, 0.14)',
+      'rgba(217, 119, 6, 0.65)',
+      'rgba(146, 64, 14, 0.9)',
+      false
+    );
+
+    // Empfängeradresse im Sichtfenster
+    drawGuideBox(
+      25,
+      recipientTop,
+      80,
+      addrBottom - recipientTop,
+      `Empfängeradresse · Fenster 85×45 mm (${recipientTop.toFixed(0)}–${addrBottom} mm)`,
+      'rgba(6, 182, 212, 0.08)',
+      'rgba(8, 145, 178, 0.55)',
+      'rgba(14, 116, 144, 0.88)'
+    );
+
+    // Informationsblock rechts (Datum, Zeichen, Kontakt)
+    drawGuideBox(
+      125,
+      infoTop,
+      75,
+      addrBottom - infoTop,
+      `Infoblock · Datum / Kontakt`,
+      'rgba(100, 116, 139, 0.06)',
+      'rgba(100, 116, 139, 0.4)',
+      'rgba(71, 85, 105, 0.8)'
+    );
+
+    // Textbereich / Betreff-Startlinie
+    drawGuideBox(
+      25,
+      textTop,
+      165,
+      266 - textTop,
+      `Betreff & Brieftext (ab ${textTop} mm · Rand links 25 mm / rechts 20 mm)`,
+      'rgba(148, 163, 184, 0.03)',
+      'rgba(148, 163, 184, 0.35)',
+      'rgba(100, 116, 139, 0.72)'
+    );
+
+    // Fußzeile unten
+    drawGuideBox(
+      25,
+      270,
+      165,
+      17,
+      `Fußzeile · Kontakt / Bankverbindung (ab 270 mm)`,
+      'rgba(99, 102, 241, 0.05)',
+      'rgba(99, 102, 241, 0.38)',
+      'rgba(67, 56, 202, 0.78)'
+    );
+  }
+
+  ctx.restore();
+}
 
 /**
  * Zeichnet Falt-/Schneidelinien, Rahmen pro Karte und (nur am Bildschirm) dezente Zonen-Hinweise.
@@ -311,6 +599,18 @@ export function drawCardLayoutOverlay(
   if (!layoutId || layoutId === 'none') return;
   const layout = CARD_LAYOUT_MAP.get(layoutId);
   if (!layout) return;
+
+  if (layoutId === 'letter-din5008-b' || layoutId === 'letter-din5008-a') {
+    drawDin5008Overlay(
+      ctx,
+      layoutId === 'letter-din5008-b' ? 'B' : 'A',
+      design,
+      w,
+      h,
+      Boolean(options?.forExport)
+    );
+    return;
+  }
 
   const forExport = Boolean(options?.forExport);
   const printMode: CardGuidesPrintMode = design.cardGuidesPrint ?? layout.defaultGuidesPrint;
@@ -1012,6 +1312,213 @@ export const DESIGN_TEMPLATE_PRESETS: DesignTemplatePreset[] = [
       { pageNumber: 1, x: 0.7, y: 0.61, width: 0.25, text: 'Für: …', fontSize: 13, color: '#334155', fontFamily: 'Playfair Display', textAlign: 'left' },
       { pageNumber: 1, x: 0.2, y: 0.86, width: 0.25, text: 'Für: …', fontSize: 13, color: '#334155', fontFamily: 'Playfair Display', textAlign: 'left' },
       { pageNumber: 1, x: 0.7, y: 0.86, width: 0.25, text: 'Für: …', fontSize: 13, color: '#334155', fontFamily: 'Playfair Display', textAlign: 'left' },
+    ],
+  },
+  {
+    id: 'letterhead-business-din5008b',
+    name: 'Geschäftsbrief / Briefkopf',
+    occasion: 'Briefkopf',
+    subtitle: 'DIN 5008 Form B · Faltmarken, Absenderzeile & Sichtfenster',
+    previewGradient: 'linear-gradient(135deg, #f8fafc, #e2e8f0)',
+    badge: 'DIN 5008 B',
+    orientation: 'portrait',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#FFFFFF',
+        end: '#FFFFFF',
+        gradient: false,
+        opacity: 100,
+        intensity: 100,
+        cardLayout: 'letter-din5008-b',
+        cardGuidesPrint: 'edge-marks',
+        cardFrame: 'none',
+        motifs: [],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 12 / 297,
+        width: 110 / 210,
+        text: 'MUSTERFIRMA GMBH',
+        fontSize: 18,
+        color: '#0F172A',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 22 / 297,
+        width: 110 / 210,
+        text: 'Beratung · Service · Lösungen',
+        fontSize: 9.5,
+        color: '#64748B',
+        fontFamily: 'Montserrat',
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 45.8 / 297,
+        width: 80 / 210,
+        text: 'Musterfirma GmbH · Musterstraße 1 · 12345 Musterstadt',
+        fontSize: 7.5,
+        color: '#475569',
+        fontFamily: 'Helvetica',
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 63 / 297,
+        width: 80 / 210,
+        text: 'Max Mustermann\nBeispielstraße 12\n54321 Beispielstadt',
+        fontSize: 10.5,
+        color: '#0F172A',
+        fontFamily: 'Helvetica',
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 126 / 210,
+        y: 51 / 297,
+        width: 64 / 210,
+        text: 'Datum: 06.12.2026\nTelefon: 01234 / 567890\nE-Mail: info@musterfirma.de',
+        fontSize: 9,
+        color: '#334155',
+        fontFamily: 'Helvetica',
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 100 / 297,
+        width: 165 / 210,
+        text: 'Betreff: Ihr Anliegen vom …',
+        fontSize: 11.5,
+        color: '#0F172A',
+        fontFamily: 'Helvetica',
+        isBold: true,
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 113 / 297,
+        width: 165 / 210,
+        text: 'Sehr geehrte Damen und Herren,\n\nvielen Dank für Ihre Nachricht. Gerne senden wir Ihnen hiermit die gewünschten Unterlagen.\n\nMit freundlichen Grüßen\n\nIhr Name',
+        fontSize: 10.5,
+        color: '#1E293B',
+        fontFamily: 'Helvetica',
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 274 / 297,
+        width: 165 / 210,
+        text: 'Musterfirma GmbH · Musterstraße 1 · 12345 Musterstadt · Tel. 01234 567890 · IBAN DE00 0000 0000 0000 0000 00',
+        fontSize: 7.5,
+        color: '#64748B',
+        fontFamily: 'Helvetica',
+        textAlign: 'center',
+      },
+    ],
+  },
+  {
+    id: 'letterhead-private-din5008b',
+    name: 'Privatbrief (DIN 5008)',
+    occasion: 'Briefkopf',
+    subtitle: 'Schlichter Briefbogen mit Faltmarken & Fenster-Hilfe',
+    previewGradient: 'linear-gradient(135deg, #fafaf9, #e7e5e4)',
+    badge: 'DIN 5008 B',
+    orientation: 'portrait',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#FFFFFF',
+        end: '#FFFFFF',
+        gradient: false,
+        opacity: 100,
+        intensity: 100,
+        cardLayout: 'letter-din5008-b',
+        cardGuidesPrint: 'edge-marks',
+        cardFrame: 'none',
+        motifs: [],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 115 / 210,
+        y: 13 / 297,
+        width: 75 / 210,
+        text: 'Vorname Nachname\nMusterweg 5 · 12345 Musterstadt\nE-Mail: name@beispiel.de',
+        fontSize: 9.5,
+        color: '#334155',
+        fontFamily: 'Helvetica',
+        textAlign: 'right',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 45.8 / 297,
+        width: 80 / 210,
+        text: 'Vorname Nachname · Musterweg 5 · 12345 Musterstadt',
+        fontSize: 7.5,
+        color: '#475569',
+        fontFamily: 'Helvetica',
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 63 / 297,
+        width: 80 / 210,
+        text: 'Empfänger Name\nStraße und Hausnummer\nPLZ Ort',
+        fontSize: 10.5,
+        color: '#0F172A',
+        fontFamily: 'Helvetica',
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 126 / 210,
+        y: 78 / 297,
+        width: 64 / 210,
+        text: 'Musterstadt, 06.12.2026',
+        fontSize: 10,
+        color: '#334155',
+        fontFamily: 'Helvetica',
+        textAlign: 'right',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 100 / 297,
+        width: 165 / 210,
+        text: 'Betreff',
+        fontSize: 11.5,
+        color: '#0F172A',
+        fontFamily: 'Helvetica',
+        isBold: true,
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 113 / 297,
+        width: 165 / 210,
+        text: 'Sehr geehrte Damen und Herren,\n\nhier steht Ihr Brieftext …\n\nMit freundlichen Grüßen\n\nVorname Nachname',
+        fontSize: 10.5,
+        color: '#1E293B',
+        fontFamily: 'Helvetica',
+        textAlign: 'left',
+      },
     ],
   },
 ];

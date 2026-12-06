@@ -7,6 +7,7 @@ import {
   RotateCw,
   Paintbrush,
   XCircle,
+  Mail,
 } from 'lucide-react';
 import {
   CARD_LAYOUTS,
@@ -55,6 +56,18 @@ const LayoutMiniDiagram: React.FC<{ layout: CardLayoutDefinition; active: boolea
         stroke={active ? '#7C3AED' : '#CBD5E1'}
         strokeWidth="1"
       />
+      {layout.category === 'letter' && (
+        <rect
+          x={w * (20 / 210)}
+          y={h * (layout.id === 'letter-din5008-b' ? 45 / 297 : 27 / 297)}
+          width={w * (85 / 210)}
+          height={h * (45 / 297)}
+          fill="#E0F2FE"
+          stroke="#0284C7"
+          strokeWidth="0.7"
+          strokeDasharray="1.5 1"
+        />
+      )}
       {layout.lines.map((line, i) => {
         const from = line.from ?? 0;
         const to = line.to ?? 1;
@@ -90,6 +103,7 @@ const LayoutMiniDiagram: React.FC<{ layout: CardLayoutDefinition; active: boolea
 
 const OCCASION_FILTERS = [
   'Alle',
+  'Briefkopf',
   'Weihnachten',
   'Geburtstag',
   'Hochzeit',
@@ -108,16 +122,18 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
   onStartPresetAsNewDoc,
   onApplyPresetDesignToPage,
 }) => {
-  const [section, setSection] = useState<'presets' | 'fold' | 'grid'>('presets');
+  const [section, setSection] = useState<'presets' | 'letter' | 'fold' | 'grid'>('presets');
   const [occasionFilter, setOccasionFilter] = useState('Alle');
 
   const activeLayoutId: CardLayoutId = design.cardLayout ?? 'none';
   const activeLayout = activeLayoutId !== 'none' ? CARD_LAYOUT_MAP.get(activeLayoutId) : undefined;
+  const isLetterLayout = activeLayout?.category === 'letter';
   const orientationMismatch =
     activeLayout &&
     ((activeLayout.orientation === 'landscape' && !isCurrentPageLandscape) ||
       (activeLayout.orientation === 'portrait' && isCurrentPageLandscape));
 
+  const letterLayouts = CARD_LAYOUTS.filter((l) => l.category === 'letter');
   const foldLayouts = CARD_LAYOUTS.filter((l) => l.category === 'fold');
   const gridLayouts = CARD_LAYOUTS.filter((l) => l.category === 'grid');
   const filteredPresets =
@@ -171,18 +187,26 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
           {/* Linien beim Drucken/Speichern */}
           <div className="space-y-1">
             <div className="text-[11px] font-semibold text-slate-700 flex items-center justify-between">
-              <span>Falt- &amp; Schneidelinien beim Druck</span>
-              <span className="text-[10px] font-normal text-slate-500">
-                <span className="text-violet-600">■</span> Falz · <span className="text-rose-600">■</span> Schnitt
-              </span>
+              <span>{isLetterLayout ? 'Falt- & Lochmarken beim Druck' : 'Falt- & Schneidelinien beim Druck'}</span>
+              {!isLetterLayout && (
+                <span className="text-[10px] font-normal text-slate-500">
+                  <span className="text-violet-600">■</span> Falz · <span className="text-rose-600">■</span> Schnitt
+                </span>
+              )}
             </div>
             <div className="grid grid-cols-3 gap-1">
               {(
-                [
-                  { id: 'screen-only', label: 'Nur Bildschirm' },
-                  { id: 'edge-marks', label: 'Randmarken' },
-                  { id: 'full-lines', label: 'Komplett' },
-                ] as { id: CardGuidesPrintMode; label: string }[]
+                (isLetterLayout
+                  ? [
+                      { id: 'screen-only', label: 'Nur Bildschirm' },
+                      { id: 'edge-marks', label: 'Faltmarken' },
+                      { id: 'full-lines', label: '+ Fenster' },
+                    ]
+                  : [
+                      { id: 'screen-only', label: 'Nur Bildschirm' },
+                      { id: 'edge-marks', label: 'Randmarken' },
+                      { id: 'full-lines', label: 'Komplett' },
+                    ]) as { id: CardGuidesPrintMode; label: string }[]
               ).map((opt) => {
                 const active =
                   (design.cardGuidesPrint ?? activeLayout.defaultGuidesPrint) === opt.id;
@@ -251,13 +275,14 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
         </div>
       )}
 
-      {/* Bereichs-Auswahl: Fertige Designs / Faltkarten / A4-Mehrfachnutzen */}
-      <div className="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-100">
+      {/* Bereichs-Auswahl: Fertige Designs / Briefkopf / Faltkarten / A4-Mehrfachnutzen */}
+      <div className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-slate-100">
         {(
           [
             { id: 'presets', label: 'Designs', icon: Sparkles },
-            { id: 'fold', label: 'Faltkarten', icon: BookOpen },
-            { id: 'grid', label: 'A4-Raster', icon: Grid2x2 },
+            { id: 'letter', label: 'Brief', icon: Mail },
+            { id: 'fold', label: 'Falt', icon: BookOpen },
+            { id: 'grid', label: 'Raster', icon: Grid2x2 },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -267,14 +292,14 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
               key={tab.id}
               type="button"
               onClick={() => setSection(tab.id)}
-              className={`flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+              className={`flex items-center justify-center gap-1 py-1.5 px-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
                 active
                   ? 'bg-white text-slate-900 shadow-2xs'
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              <Icon size={12} />
-              <span>{tab.label}</span>
+              <Icon size={12} className="shrink-0" />
+              <span className="truncate">{tab.label}</span>
             </button>
           );
         })}
@@ -320,8 +345,10 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
                     className="w-11 h-11 rounded-lg shrink-0 border border-black/10 shadow-2xs flex items-center justify-center text-lg"
                     style={{ background: preset.previewGradient }}
                   >
-                    {preset.pages[1]?.motifs[0]?.symbol &&
-                    preset.pages[1].motifs[0].symbol !== 'Christbaumkugel'
+                    {preset.occasion === 'Briefkopf'
+                      ? '✉️'
+                      : preset.pages[1]?.motifs[0]?.symbol &&
+                        preset.pages[1].motifs[0].symbol !== 'Christbaumkugel'
                       ? preset.pages[1].motifs[0].symbol
                       : '✨'}
                   </div>
@@ -355,7 +382,47 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
         </div>
       )}
 
-      {/* 2. Falt- & Klappkarten */}
+      {/* 2. Briefbögen nach DIN 5008 */}
+      {section === 'letter' && (
+        <div className="space-y-2.5">
+          <p className="text-[11px] text-slate-500 leading-relaxed">
+            Blende millimetergenaue DIN-5008-Hilfen für Briefkopf, Absenderzeile, Fensterumschlag-Adresse (85 × 45 mm), Infoblock und Faltmarken ein. Die Zonen-Kästen erscheinen nur am Bildschirm; Falt- &amp; Lochmarken lassen sich oben für den Druck zuschalten.
+          </p>
+          {letterLayouts.map((layout) => {
+            const active = activeLayoutId === layout.id;
+            return (
+              <button
+                key={layout.id}
+                type="button"
+                onClick={() => selectLayout(layout)}
+                className={`w-full flex items-center gap-3 p-2.5 rounded-xl border text-left transition cursor-pointer ${
+                  active
+                    ? 'border-violet-500 bg-violet-50/60 ring-1 ring-violet-400'
+                    : 'border-slate-200 bg-white hover:border-violet-300 hover:bg-slate-50/70'
+                }`}
+              >
+                <LayoutMiniDiagram layout={layout} active={active} />
+                <div className="min-w-0 flex-1">
+                  <div className="font-bold text-slate-900">{layout.name}</div>
+                  <div className="text-[11px] text-slate-500 leading-snug mt-0.5">
+                    {layout.shortDesc}
+                  </div>
+                </div>
+              </button>
+            );
+          })}
+
+          <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px] text-slate-600 space-y-1">
+            <div className="font-bold text-slate-800">DIN-5008-Maße im Überblick</div>
+            <div>• <strong>Sichtfenster (DIN Lang):</strong> links ab 20 mm (Text ab 25 mm), 85 × 45 mm</div>
+            <div>• <strong>Absenderzeile:</strong> oberste 5 mm im Fenster (ca. 7–8 pt)</div>
+            <div>• <strong>Empfängeradresse:</strong> ab 62,7 mm (Form B) bzw. 44,7 mm (Form A)</div>
+            <div>• <strong>Seitenränder:</strong> links 25 mm (Lochrand), rechts 20 mm</div>
+          </div>
+        </div>
+      )}
+
+      {/* 3. Falt- & Klappkarten */}
       {section === 'fold' && (
         <div className="space-y-2">
           <p className="text-[11px] text-slate-500 leading-relaxed">
