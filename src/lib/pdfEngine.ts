@@ -438,6 +438,46 @@ export async function applyAnnotationsToPdf(
 ): Promise<Uint8Array> {
   const pdfDoc = await PDFDocument.load(originalPdfBytes);
   const fontCache = new Map<string, any>();
+
+  // Normalize rotated pages that contain interactive form-text fields to 0° rotation.
+  // Apple PDFKit (macOS Preview / Safari) mis-rotates AcroForm text input & caret on /Rotate 90/270 pages.
+  const pagesWithFormFields = new Set(
+    annotations.filter((a) => a.type === 'form-text').map((a) => a.pageNumber)
+  );
+  if (pagesWithFormFields.size > 0) {
+    let sourceDocForEmbed: PDFDocument | null = null;
+    for (const pageNum of pagesWithFormFields) {
+      const idx = pageNum - 1;
+      if (idx < 0 || idx >= pdfDoc.getPageCount()) continue;
+      const oldPage = pdfDoc.getPage(idx);
+      const view = displayedPage(oldPage);
+      if (view.angle === 0) continue;
+
+      const crop = oldPage.getCropBox();
+      const freshPage = pdfDoc.insertPage(idx, [view.width, view.height]);
+      if (oldPage.node.Contents()) {
+        if (!sourceDocForEmbed) {
+          sourceDocForEmbed = await PDFDocument.load(originalPdfBytes);
+        }
+        const srcPage = sourceDocForEmbed.getPage(idx);
+        const embedded = await pdfDoc.embedPage(srcPage, {
+          left: crop.x,
+          bottom: crop.y,
+          right: crop.x + crop.width,
+          top: crop.y + crop.height,
+        });
+        if (view.angle === 90) {
+          freshPage.drawPage(embedded, { x: 0, y: crop.width, rotate: degrees(-90) });
+        } else if (view.angle === 180) {
+          freshPage.drawPage(embedded, { x: crop.width, y: crop.height, rotate: degrees(180) });
+        } else if (view.angle === 270) {
+          freshPage.drawPage(embedded, { x: crop.height, y: 0, rotate: degrees(90) });
+        }
+      }
+      pdfDoc.removePage(idx + 1);
+    }
+  }
+
   const pages = pdfDoc.getPages();
 
   // Apply page backgrounds at the very bottom (layer 0)
@@ -582,14 +622,27 @@ export async function applyAnnotationsToPdf(
       const taken = form.getFields().map(f => f.getName());
       while (taken.some(existing => existing === name || existing.startsWith(name + '.'))) name = `${base} (${suffix++})`;
       const field = form.createTextField(name);
-      if (ann.multiline) field.enableMultiline();
+      const fieldWidth = ann.width * view.width;
+      const fieldHeight = ann.height * view.height;
+      const isMultiline = ann.multiline || fieldHeight >= 42;
+      if (isMultiline) field.enableMultiline();
+      const fontSize = isMultiline ? 11 : Math.min(12, Math.max(9, Math.round(fieldHeight * 0.58)));
+      field.setFontSize(fontSize);
+      const formFont = fontCache.get('__form_helvetica__') || await pdfDoc.embedFont(StandardFonts.Helvetica);
+      fontCache.set('__form_helvetica__', formFont);
       const left = ann.x * view.width;
       const bottom = (1 - ann.y - ann.height) * view.height;
       field.addToPage(page, {
         x: view.x + view.a * left + view.c * bottom,
         y: view.y + view.b * left + view.d * bottom,
-        width: ann.width * view.width, height: ann.height * view.height,
-        rotate: degrees(view.angle), borderWidth: 0.75, borderColor: rgb(.4, .45, .5),
+        width: fieldWidth,
+        height: fieldHeight,
+        rotate: degrees(view.angle),
+        font: formFont,
+        textColor: rgb(0.06, 0.09, 0.16),
+        backgroundColor: rgb(1, 1, 1),
+        borderWidth: 0.75,
+        borderColor: rgb(.4, .45, .5),
       });
     } else if (ann.type === 'highlight') {
       try {
