@@ -627,7 +627,6 @@ export async function applyAnnotationsToPdf(
       const isMultiline = ann.multiline || fieldHeight >= 42;
       if (isMultiline) field.enableMultiline();
       const fontSize = isMultiline ? 11 : Math.min(12, Math.max(9, Math.round(fieldHeight * 0.58)));
-      field.setFontSize(fontSize);
       const formFont = fontCache.get('__form_helvetica__') || await pdfDoc.embedFont(StandardFonts.Helvetica);
       fontCache.set('__form_helvetica__', formFont);
       const left = ann.x * view.width;
@@ -644,6 +643,8 @@ export async function applyAnnotationsToPdf(
         borderWidth: 0.75,
         borderColor: rgb(.4, .45, .5),
       });
+      field.setFontSize(fontSize);
+      field.updateAppearances(formFont);
     } else if (ann.type === 'highlight') {
       try {
         const hlX = ann.x * pageWidth;
