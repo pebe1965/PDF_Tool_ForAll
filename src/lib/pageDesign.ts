@@ -42,6 +42,8 @@ export interface PageDesign {
   cardLayout?: CardLayoutId;
   /** Wie Falt-/Schneidelinien beim Export gedruckt werden */
   cardGuidesPrint?: CardGuidesPrintMode;
+  /** true (Standard) = Zonen-Hilfen & Beschriftungen am Bildschirm anzeigen; false = reine Druckvorschau */
+  cardGuidesVisible?: boolean;
   /** Dekorativer Rahmen je Kartenfeld */
   cardFrame?: CardFrameStyle;
   /** Farbe des Kartenrahmens */

@@ -350,6 +350,7 @@ function drawDin5008Overlay(
   const mmX = (mm: number) => (mm / 210) * w;
   const mmY = (mm: number) => (mm / 297) * h;
   const scaleUnit = Math.min(w, h) / 600;
+  const showScreenGuides = !forExport && design.cardGuidesVisible !== false;
   const printMode: CardGuidesPrintMode = design.cardGuidesPrint ?? 'edge-marks';
 
   // Exakte DIN-5008-Maße in mm
@@ -394,16 +395,19 @@ function drawDin5008Overlay(
   }
 
   // 2. DIN-5008-Faltmarken & Lochmarke (links am Rand)
-  const shouldDrawFoldMarks = !forExport || printMode !== 'screen-only';
+  const shouldDrawFoldMarks = showScreenGuides || printMode !== 'screen-only';
   if (shouldDrawFoldMarks) {
     const marks = [
-      { mm: fold1, lenMm: 5.5, label: `Faltmarke 1 (${fold1} mm)` },
-      { mm: punch, lenMm: 8, label: `Lochmarke (148,5 mm)` },
-      { mm: fold2, lenMm: 5.5, label: `Faltmarke 2 (${fold2} mm)` },
+      { mm: fold1, lenMm: 5.5, label: `${fold1} mm` },
+      { mm: punch, lenMm: 8, label: `148,5 mm` },
+      { mm: fold2, lenMm: 5.5, label: `${fold2} mm` },
     ];
     ctx.save();
-    ctx.strokeStyle = forExport ? 'rgba(71, 85, 105, 0.75)' : 'rgba(124, 58, 237, 0.85)';
-    ctx.lineWidth = Math.max(0.8, (forExport ? 0.85 : 1.35) * scaleUnit);
+    ctx.strokeStyle =
+      forExport || !showScreenGuides
+        ? 'rgba(71, 85, 105, 0.75)'
+        : 'rgba(124, 58, 237, 0.85)';
+    ctx.lineWidth = Math.max(0.8, (forExport || !showScreenGuides ? 0.85 : 1.35) * scaleUnit);
     for (const m of marks) {
       const y = Math.round(mmY(m.mm)) + 0.5;
       ctx.beginPath();
@@ -411,20 +415,20 @@ function drawDin5008Overlay(
       ctx.lineTo(mmX(3 + m.lenMm), y);
       ctx.stroke();
 
-      if (!forExport) {
-        // Dezente gestrichelte Verlängerung & Maß-Hinweis nur am Bildschirm
+      if (showScreenGuides) {
+        // Dezente gestrichelte Verlängerung & kompaktes Maß links im 25-mm-Rand
         ctx.save();
-        ctx.strokeStyle = 'rgba(124, 58, 237, 0.22)';
-        ctx.lineWidth = Math.max(0.7, 0.9 * scaleUnit);
+        ctx.strokeStyle = 'rgba(124, 58, 237, 0.16)';
+        ctx.lineWidth = Math.max(0.7, 0.85 * scaleUnit);
         ctx.setLineDash([4 * scaleUnit, 4 * scaleUnit]);
         ctx.beginPath();
         ctx.moveTo(mmX(3 + m.lenMm + 1), y);
         ctx.lineTo(w - mmX(10), y);
         ctx.stroke();
 
-        const fs = Math.max(8, Math.round(8.5 * scaleUnit));
+        const fs = Math.max(7.5, Math.round(8 * scaleUnit));
         ctx.font = `600 ${fs}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
-        ctx.fillStyle = 'rgba(109, 40, 217, 0.78)';
+        ctx.fillStyle = 'rgba(109, 40, 217, 0.75)';
         ctx.textBaseline = 'bottom';
         ctx.fillText(m.label, mmX(3), y - 2 * scaleUnit);
         ctx.restore();
@@ -433,8 +437,8 @@ function drawDin5008Overlay(
     ctx.restore();
   }
 
-  // 3. Optionale dezente Eckmarken des Adress-Sichtfensters im Druck (nur bei full-lines)
-  if (forExport && printMode === 'full-lines') {
+  // 3. Optionale dezente Eckmarken des Adress-Sichtfensters (im Druck oder reiner Druckvorschau bei full-lines)
+  if ((forExport || !showScreenGuides) && printMode === 'full-lines') {
     const x1 = mmX(20);
     const x2 = mmX(105);
     const y1 = mmY(addrTop);
@@ -444,20 +448,16 @@ function drawDin5008Overlay(
     ctx.strokeStyle = 'rgba(100, 116, 139, 0.45)';
     ctx.lineWidth = Math.max(0.6, 0.75 * scaleUnit);
     ctx.beginPath();
-    // Oben links
     ctx.moveTo(x1, y1 + corner); ctx.lineTo(x1, y1); ctx.lineTo(x1 + corner, y1);
-    // Oben rechts
     ctx.moveTo(x2 - corner, y1); ctx.lineTo(x2, y1); ctx.lineTo(x2, y1 + corner);
-    // Unten links
     ctx.moveTo(x1, y2 - corner); ctx.lineTo(x1, y2); ctx.lineTo(x1 + corner, y2);
-    // Unten rechts
     ctx.moveTo(x2 - corner, y2); ctx.lineTo(x2, y2); ctx.lineTo(x2, y2 - corner);
     ctx.stroke();
     ctx.restore();
   }
 
-  // 4. Bildschirm-Designer-Hilfen (Zonen, Absenderzeile, Sichtfenster, Satzspiegel) – NIE im Export!
-  if (!forExport) {
+  // 4. Bildschirm-Designer-Hilfen (Labels AUSSERHALB der Schreibflächen, damit eigener Text immer 100 % lesbar bleibt!)
+  if (showScreenGuides) {
     const drawGuideBox = (
       xMm: number,
       yMm: number,
@@ -467,6 +467,7 @@ function drawDin5008Overlay(
       fill: string,
       stroke: string,
       textColor: string,
+      labelPos: 'above-left' | 'above-right' | 'below-left' | 'below-right' = 'above-left',
       dashed = true
     ) => {
       const rx = mmX(xMm);
@@ -477,22 +478,27 @@ function drawDin5008Overlay(
       ctx.fillStyle = fill;
       ctx.fillRect(rx, ry, rw, rh);
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = Math.max(0.8, 1.05 * scaleUnit);
+      ctx.lineWidth = Math.max(0.8, 1.0 * scaleUnit);
       if (dashed) ctx.setLineDash([4 * scaleUnit, 3 * scaleUnit]);
       ctx.strokeRect(rx, ry, rw, rh);
 
-      const fs = Math.max(8, Math.round(9 * scaleUnit));
+      const fs = Math.max(7.5, Math.round(8.2 * scaleUnit));
       ctx.font = `600 ${fs}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
       ctx.fillStyle = textColor;
-      ctx.textBaseline = 'top';
-      ctx.fillText(label, rx + 5 * scaleUnit, ry + 3 * scaleUnit);
+      const isRight = labelPos.endsWith('right');
+      const isBelow = labelPos.startsWith('below');
+      ctx.textAlign = isRight ? 'right' : 'left';
+      ctx.textBaseline = isBelow ? 'top' : 'bottom';
+      const lx = isRight ? rx + rw : rx;
+      const ly = isBelow ? ry + rh + 2 * scaleUnit : ry - 2 * scaleUnit;
+      ctx.fillText(label, lx, ly);
       ctx.restore();
     };
 
     // Satzspiegel-Randlinien (links 25 mm, rechts 20 mm -> x = 190 mm)
     ctx.save();
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.35)';
-    ctx.lineWidth = Math.max(0.7, 0.9 * scaleUnit);
+    ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
+    ctx.lineWidth = Math.max(0.7, 0.85 * scaleUnit);
     ctx.setLineDash([3 * scaleUnit, 4 * scaleUnit]);
     ctx.beginPath();
     ctx.moveTo(mmX(25), 0); ctx.lineTo(mmX(25), h);
@@ -500,85 +506,91 @@ function drawDin5008Overlay(
     ctx.stroke();
     ctx.restore();
 
-    // Briefkopf-Zone
+    // Briefkopf-Zone (Label außen oben rechts, überdeckt nie Logo oder Titel)
     drawGuideBox(
       25,
-      8,
+      6,
       165,
-      headerH - 11,
-      `Briefkopf · Logo & Absender (0–${headerH} mm)`,
-      'rgba(59, 130, 246, 0.05)',
-      'rgba(59, 130, 246, 0.42)',
-      'rgba(30, 64, 175, 0.78)'
+      headerH - 9,
+      `Briefkopf (0–${headerH} mm)`,
+      'rgba(59, 130, 246, 0.03)',
+      'rgba(59, 130, 246, 0.35)',
+      'rgba(30, 64, 175, 0.7)',
+      'above-right'
     );
 
     // Sichtfenster-Außenrahmen (20..105 mm, 45 mm hoch)
     ctx.save();
-    ctx.strokeStyle = 'rgba(14, 116, 144, 0.6)';
-    ctx.lineWidth = Math.max(1, 1.2 * scaleUnit);
+    ctx.strokeStyle = 'rgba(14, 116, 144, 0.5)';
+    ctx.lineWidth = Math.max(0.9, 1.1 * scaleUnit);
     ctx.setLineDash([5 * scaleUnit, 3 * scaleUnit]);
     ctx.strokeRect(mmX(20), mmY(addrTop), mmX(85), mmY(45));
     ctx.restore();
 
-    // Absenderzeile im Fenster (oben 5 mm)
+    // Absenderzeile im Fenster (oben 5 mm – Label AUSSERHALB darüber, innen komplett frei!)
     drawGuideBox(
       25,
       addrTop,
       80,
       senderBottom - addrTop,
-      `Absenderzeile (${addrTop}–${senderBottom} mm, ca. 7–8 pt)`,
-      'rgba(245, 158, 11, 0.14)',
-      'rgba(217, 119, 6, 0.65)',
-      'rgba(146, 64, 14, 0.9)',
+      `Absenderzeile (${addrTop}–${senderBottom} mm · ca. 7–8 pt)`,
+      'rgba(245, 158, 11, 0.09)',
+      'rgba(217, 119, 6, 0.55)',
+      'rgba(146, 64, 14, 0.85)',
+      'above-left',
       false
     );
 
-    // Empfängeradresse im Sichtfenster
+    // Empfängeradresse im Sichtfenster (Label AUSSERHALB unterhalb, innen komplett frei!)
     drawGuideBox(
       25,
       recipientTop,
       80,
       addrBottom - recipientTop,
       `Empfängeradresse · Fenster 85×45 mm (${recipientTop.toFixed(0)}–${addrBottom} mm)`,
-      'rgba(6, 182, 212, 0.08)',
-      'rgba(8, 145, 178, 0.55)',
-      'rgba(14, 116, 144, 0.88)'
+      'rgba(6, 182, 212, 0.05)',
+      'rgba(8, 145, 178, 0.45)',
+      'rgba(14, 116, 144, 0.82)',
+      'below-left'
     );
 
-    // Informationsblock rechts (Datum, Zeichen, Kontakt)
+    // Informationsblock rechts (Label AUSSERHALB darüber)
     drawGuideBox(
       125,
       infoTop,
       75,
       addrBottom - infoTop,
       `Infoblock · Datum / Kontakt`,
-      'rgba(100, 116, 139, 0.06)',
-      'rgba(100, 116, 139, 0.4)',
-      'rgba(71, 85, 105, 0.8)'
+      'rgba(100, 116, 139, 0.04)',
+      'rgba(100, 116, 139, 0.35)',
+      'rgba(71, 85, 105, 0.78)',
+      'above-left'
     );
 
-    // Textbereich / Betreff-Startlinie
+    // Textbereich / Betreff-Startlinie (Label AUSSERHALB oben rechts, kollidiert nie mit Betreff oder Faltmarke!)
     drawGuideBox(
       25,
       textTop,
       165,
       266 - textTop,
-      `Betreff & Brieftext (ab ${textTop} mm · Rand links 25 mm / rechts 20 mm)`,
-      'rgba(148, 163, 184, 0.03)',
-      'rgba(148, 163, 184, 0.35)',
-      'rgba(100, 116, 139, 0.72)'
+      `Textbereich ab ${textTop} mm (Rand 25 / 20 mm)`,
+      'rgba(148, 163, 184, 0.02)',
+      'rgba(148, 163, 184, 0.3)',
+      'rgba(100, 116, 139, 0.7)',
+      'above-right'
     );
 
-    // Fußzeile unten
+    // Fußzeile unten (Label AUSSERHALB oben rechts)
     drawGuideBox(
       25,
       270,
       165,
       17,
-      `Fußzeile · Kontakt / Bankverbindung (ab 270 mm)`,
-      'rgba(99, 102, 241, 0.05)',
-      'rgba(99, 102, 241, 0.38)',
-      'rgba(67, 56, 202, 0.78)'
+      `Fußzeile (ab 270 mm)`,
+      'rgba(99, 102, 241, 0.03)',
+      'rgba(99, 102, 241, 0.32)',
+      'rgba(67, 56, 202, 0.72)',
+      'above-right'
     );
   }
 
@@ -671,8 +683,9 @@ export function drawCardLayoutOverlay(
   }
 
   // 3. Falt- und Schneidelinien
-  const shouldDrawFullLines = !forExport || printMode === 'full-lines';
-  const shouldDrawEdgeMarks = forExport && printMode === 'edge-marks';
+  const showScreenGuides = !forExport && design.cardGuidesVisible !== false;
+  const shouldDrawFullLines = showScreenGuides || printMode === 'full-lines';
+  const shouldDrawEdgeMarks = !showScreenGuides && printMode === 'edge-marks';
 
   if (shouldDrawFullLines) {
     for (const line of layout.lines) {
@@ -735,7 +748,7 @@ export function drawCardLayoutOverlay(
   }
 
   // 4. Bildschirm-Hinweise (Zonen-Beschriftungen & Linien-Legende – NIE im PDF-Export!)
-  if (!forExport) {
+  if (showScreenGuides) {
     const fontSize = Math.max(9, Math.round(10.5 * scaleUnit));
     ctx.font = `600 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
     ctx.textBaseline = 'top';

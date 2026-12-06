@@ -8,6 +8,8 @@ import {
   Paintbrush,
   XCircle,
   Mail,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import {
   CARD_LAYOUTS,
@@ -183,6 +185,31 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
               </button>
             </div>
           )}
+
+          {/* Zonen-Hilfen am Bildschirm ein-/ausblenden (reine Druckvorschau) */}
+          <button
+            type="button"
+            onClick={() =>
+              onChangeDesign({ cardGuidesVisible: design.cardGuidesVisible === false })
+            }
+            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
+              design.cardGuidesVisible !== false
+                ? 'bg-white border-violet-200 text-violet-900 hover:bg-violet-50'
+                : 'bg-slate-800 border-slate-800 text-white hover:bg-slate-700'
+            }`}
+          >
+            <span className="flex items-center gap-1.5">
+              {design.cardGuidesVisible !== false ? <Eye size={13} /> : <EyeOff size={13} />}
+              <span>
+                {design.cardGuidesVisible !== false
+                  ? 'Gestaltungs-Hilfen sichtbar'
+                  : 'Druckvorschau (Hilfen ausgeblendet)'}
+              </span>
+            </span>
+            <span className="text-[10px] opacity-80">
+              {design.cardGuidesVisible !== false ? 'Ausblenden' : 'Einblenden'}
+            </span>
+          </button>
 
           {/* Linien beim Drucken/Speichern */}
           <div className="space-y-1">
