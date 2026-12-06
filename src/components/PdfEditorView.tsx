@@ -1895,6 +1895,8 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
         isBold: t.isBold,
         isItalic: t.isItalic,
         textAlign: t.textAlign ?? 'center',
+        letterSpacing: t.letterSpacing,
+        lineHeight: t.lineHeight,
         backgroundColor: 'transparent',
       }));
       setFile(mockFile);
@@ -1924,6 +1926,9 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
       gradient: firstPage.gradient,
       opacity: firstPage.opacity,
       intensity: firstPage.intensity,
+      texture: firstPage.texture,
+      backdropStyle: firstPage.backdropStyle,
+      backdropColor: firstPage.backdropColor,
       cardFrame: firstPage.cardFrame,
       cardFrameColor: firstPage.cardFrameColor,
       motifs: firstPage.motifs.map((m) => ({ ...m })),

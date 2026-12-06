@@ -16,6 +16,10 @@ export interface TextAnnotation {
   shadowColor?: string;
   textAlign?: 'left' | 'center' | 'right';
   backgroundColor?: string; // 'transparent', '#FFFFFF', '#FEF08A'
+  /** Zusätzlicher Buchstabenabstand in px (z. B. 2..12 für „M E N U“) */
+  letterSpacing?: number;
+  /** Zeilenabstand-Faktor (Standard 1.4, Bereich 1.0..2.2) */
+  lineHeight?: number;
 }
 
 export interface SignatureAnnotation {
@@ -31,6 +35,8 @@ export interface SignatureAnnotation {
 
 export const IMAGE_CORNER_RADIUS = 6.5; // PDF points
 
+export type ImageClipShape = 'rounded' | 'rect' | 'circle' | 'arch' | 'pill';
+
 export interface ImageAnnotation {
   id: string;
   type: 'image';
@@ -43,6 +49,13 @@ export interface ImageAnnotation {
   aspectRatio: number; // natural image width / height
   lockAspectRatio?: boolean;
   name?: string;
+  /** Bild-Maske / Ausschnittform */
+  clipShape?: ImageClipShape;
+  /** Optionaler Fotorahmen */
+  borderColor?: string;
+  borderWidth?: number;
+  /** Weicher Schlagschatten */
+  shadow?: boolean;
 }
 
 export interface HighlightAnnotation {

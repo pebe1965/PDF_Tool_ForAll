@@ -21,6 +21,7 @@ import {
 import {
   IMAGE_CORNER_RADIUS,
   Annotation,
+  ImageAnnotation,
   TextAnnotation,
   ShapeAnnotation,
   MergePageItem,
@@ -384,12 +385,33 @@ async function drawTextShadow(doc: PDFDocument, page: PDFPage, text: string, fon
 // their actual glyphs and retain one searchable text run below the artwork.
 function browserLettering(ann: TextAnnotation) {
   const ctx = document.createElement('canvas').getContext('2d')!;
+  const ls = ann.letterSpacing || 0;
   const font = (size: number, bold: boolean) =>
     `${ann.isItalic ? 'italic' : 'normal'} ${bold ? 'bold' : 'normal'} ${size}px ${getFontFamilyCss(ann.fontFamily)}`;
+  const measureWidth = (text: string) => {
+    if (!ls || text.length <= 1) return ctx.measureText(text).width;
+    let total = 0;
+    const chars = Array.from(text);
+    for (let i = 0; i < chars.length; i++) {
+      total += ctx.measureText(chars[i]).width + (i < chars.length - 1 ? ls : 0);
+    }
+    return total;
+  };
+  const drawTextWithSpacing = (paint: CanvasRenderingContext2D, text: string, x: number, y: number) => {
+    if (!ls || text.length <= 1) {
+      paint.fillText(text, x, y);
+      return;
+    }
+    let cursorX = x;
+    for (const ch of Array.from(text)) {
+      paint.fillText(ch, cursorX, y);
+      cursorX += paint.measureText(ch).width + ls;
+    }
+  };
   return {
     measure(text: string, size: number, bold: boolean) {
       ctx.font = font(size, bold);
-      return ctx.measureText(text).width;
+      return measureWidth(text);
     },
     baseline(text: string, size: number, bold: boolean, lineHeight: number) {
       ctx.font = font(size, bold);
@@ -403,7 +425,8 @@ function browserLettering(ann: TextAnnotation) {
       const metrics = ctx.measureText(text);
       const left = Math.ceil(Math.max(0, metrics.actualBoundingBoxLeft)) + 2;
       const top = Math.ceil(metrics.actualBoundingBoxAscent) + 2;
-      const width = Math.max(1, left + Math.ceil(metrics.actualBoundingBoxRight) + 4);
+      const rightExtent = ls ? measureWidth(text) + 4 : Math.ceil(metrics.actualBoundingBoxRight) + 4;
+      const width = Math.max(1, left + Math.ceil(rightExtent));
       const height = Math.max(1, top + Math.ceil(metrics.actualBoundingBoxDescent) + 4);
       const scale = Math.min(4, 8192 / Math.max(width, height));
       const canvas = document.createElement('canvas');
@@ -415,16 +438,116 @@ function browserLettering(ann: TextAnnotation) {
       if (ann.textShadow) {
         paint.fillStyle = ann.shadowColor || '#000000';
         paint.globalAlpha = .6;
-        paint.fillText(text, left + 2, top + 2);
+        drawTextWithSpacing(paint, text, left + 2, top + 2);
         paint.globalAlpha = 1;
       }
       paint.fillStyle = ann.color || '#000000';
-      paint.fillText(text, left, top);
+      drawTextWithSpacing(paint, text, left, top);
       const image = await doc.embedPng(canvas.toDataURL('image/png'));
       page.drawImage(image, { x: x - left, y: y + top - canvas.height / scale,
         width: canvas.width / scale, height: canvas.height / scale });
     },
   };
+}
+
+/**
+ * Rendert eine ImageAnnotation mit Bild-Maske (Kreis, Rundbogen, Kapsel, Eckig, Abgerundet),
+ * optionalem Rahmen und weichem Schatten hochauflösend in ein PNG für 1:1-PDF-Export.
+ */
+async function renderStyledImageToPng(
+  ann: ImageAnnotation,
+  targetW: number,
+  targetH: number
+): Promise<{ pngDataUrl: string; padX: number; padY: number }> {
+  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const el = new Image();
+    el.onload = () => resolve(el);
+    el.onerror = reject;
+    el.src = ann.dataUrl;
+  });
+
+  const clipShape = ann.clipShape || 'rounded';
+  const borderW = ann.borderWidth || 0;
+  const borderColor = ann.borderColor || '#FFFFFF';
+  const shadowPad = ann.shadow ? 16 : 0;
+  const padX = shadowPad;
+  const padY = shadowPad;
+  const totalW = targetW + padX * 2;
+  const totalH = targetH + padY * 2;
+  const scale = Math.min(3, 2400 / Math.max(totalW, totalH, 1));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(totalW * scale));
+  canvas.height = Math.max(1, Math.round(totalH * scale));
+  const ctx = canvas.getContext('2d')!;
+  ctx.scale(scale, scale);
+
+  const traceShape = (x: number, y: number, w: number, h: number) => {
+    ctx.beginPath();
+    if (clipShape === 'circle') {
+      ctx.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+    } else if (clipShape === 'arch') {
+      const rx = w / 2;
+      const ry = Math.min(h * 0.38, w / 2);
+      ctx.moveTo(x, y + h);
+      ctx.lineTo(x, y + ry);
+      ctx.ellipse(x + rx, y + ry, rx, ry, 0, Math.PI, 0, false);
+      ctx.lineTo(x + w, y + h);
+      ctx.closePath();
+    } else if (clipShape === 'pill') {
+      const r = Math.min(w, h) / 2;
+      ctx.roundRect(x, y, w, h, r);
+    } else if (clipShape === 'rect') {
+      ctx.rect(x, y, w, h);
+    } else {
+      ctx.roundRect(x, y, w, h, Math.min(IMAGE_CORNER_RADIUS, w / 2, h / 2));
+    }
+  };
+
+  // Optionaler Schatten hinter der Maske
+  if (ann.shadow) {
+    ctx.save();
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.28)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetX = 0;
+    ctx.shadowOffsetY = 5;
+    traceShape(padX, padY, targetW, targetH);
+    ctx.fillStyle = borderW > 0 ? borderColor : '#FFFFFF';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Bild innerhalb der Maske zeichnen (object-cover für Kreis/Bogen/Kapsel, sonst object-contain)
+  ctx.save();
+  traceShape(padX, padY, targetW, targetH);
+  ctx.clip();
+  const usesCover = clipShape === 'circle' || clipShape === 'arch' || clipShape === 'pill';
+  const fit = usesCover
+    ? Math.max(targetW / img.naturalWidth, targetH / img.naturalHeight)
+    : Math.min(targetW / img.naturalWidth, targetH / img.naturalHeight);
+  const drawW = img.naturalWidth * fit;
+  const drawH = img.naturalHeight * fit;
+  ctx.drawImage(
+    img,
+    padX + (targetW - drawW) / 2,
+    padY + (targetH - drawH) / 2,
+    drawW,
+    drawH
+  );
+  ctx.restore();
+
+  // Optionaler Rahmen
+  if (borderW > 0) {
+    ctx.save();
+    const inset = borderW / 2;
+    traceShape(padX + inset, padY + inset, Math.max(1, targetW - borderW), Math.max(1, targetH - borderW));
+    ctx.strokeStyle = borderColor;
+    ctx.lineWidth = borderW;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  return { pngDataUrl: canvas.toDataURL('image/png'), padX, padY };
 }
 
 /**
@@ -786,8 +909,11 @@ export async function applyAnnotationsToPdf(
     } else if (ann.type === 'text') {
       let transformed = false;
       try {
-        const lettering = ann.fontFamily && !['Helvetica', 'Times', 'Courier'].includes(ann.fontFamily)
-          ? browserLettering(ann) : null;
+        const lettering =
+          (ann.fontFamily && !['Helvetica', 'Times', 'Courier'].includes(ann.fontFamily)) ||
+          (ann.letterSpacing && ann.letterSpacing !== 0)
+            ? browserLettering(ann)
+            : null;
         if (lettering) {
           const family = getFontFamilyCss(ann.fontFamily);
           const style = ann.isItalic ? 'italic' : 'normal';
@@ -866,7 +992,7 @@ export async function applyAnnotationsToPdf(
 
           let lineFont = classified.isBold ? boldFont : regularFont;
           const lineSize = classified.fontSize;
-          const lineH = classified.lineHeight;
+          const lineH = ann.lineHeight ? lineSize * ann.lineHeight : classified.lineHeight;
 
           if (ann.isBold) lineFont = boldFont;
 
@@ -1061,28 +1187,46 @@ export async function applyAnnotationsToPdf(
       }
     } else if (ann.type === 'signature' || ann.type === 'image') {
       try {
-        const imageBytes = await fetch(ann.dataUrl).then((res) => res.arrayBuffer());
-        let embeddedImage;
-        if (ann.dataUrl.startsWith('data:image/jpeg') || ann.dataUrl.startsWith('data:image/jpg')) {
-          embeddedImage = await pdfDoc.embedJpg(imageBytes);
-        } else {
-          embeddedImage = await pdfDoc.embedPng(imageBytes);
-        }
-
         const imgWidth = ann.width * pageWidth;
         const imgHeight = ann.height * pageHeight;
         const pdfX = ann.x * pageWidth;
         const pdfY = pageHeight - ((ann.y + ann.height) * pageHeight);
 
-        const fit = Math.min(imgWidth / embeddedImage.width, imgHeight / embeddedImage.height);
-        const width = embeddedImage.width * fit;
-        const height = embeddedImage.height * fit;
-        page.pushOperators(pushGraphicsState());
-        if (ann.type === 'image') clipImageFrame(page, pdfX, pdfY, imgWidth, imgHeight);
-        page.drawImage(embeddedImage, {
-          x: pdfX + (imgWidth - width) / 2, y: pdfY + (imgHeight - height) / 2, width, height,
-        });
-        page.pushOperators(popGraphicsState());
+        const needsStyledMask =
+          ann.type === 'image' &&
+          ((ann.clipShape && ann.clipShape !== 'rounded') ||
+            (ann.borderWidth ?? 0) > 0 ||
+            Boolean(ann.shadow));
+
+        if (needsStyledMask && ann.type === 'image') {
+          const { pngDataUrl, padX, padY } = await renderStyledImageToPng(ann, imgWidth, imgHeight);
+          const styledBytes = await fetch(pngDataUrl).then((res) => res.arrayBuffer());
+          const styledImage = await pdfDoc.embedPng(styledBytes);
+          page.drawImage(styledImage, {
+            x: pdfX - padX,
+            y: pdfY - padY,
+            width: imgWidth + padX * 2,
+            height: imgHeight + padY * 2,
+          });
+        } else {
+          const imageBytes = await fetch(ann.dataUrl).then((res) => res.arrayBuffer());
+          let embeddedImage;
+          if (ann.dataUrl.startsWith('data:image/jpeg') || ann.dataUrl.startsWith('data:image/jpg')) {
+            embeddedImage = await pdfDoc.embedJpg(imageBytes);
+          } else {
+            embeddedImage = await pdfDoc.embedPng(imageBytes);
+          }
+
+          const fit = Math.min(imgWidth / embeddedImage.width, imgHeight / embeddedImage.height);
+          const width = embeddedImage.width * fit;
+          const height = embeddedImage.height * fit;
+          page.pushOperators(pushGraphicsState());
+          if (ann.type === 'image') clipImageFrame(page, pdfX, pdfY, imgWidth, imgHeight);
+          page.drawImage(embeddedImage, {
+            x: pdfX + (imgWidth - width) / 2, y: pdfY + (imgHeight - height) / 2, width, height,
+          });
+          page.pushOperators(popGraphicsState());
+        }
       } catch (err) {
         console.error('Fehler beim Einbetten des Bildes/der Signatur:', err);
         throw err;

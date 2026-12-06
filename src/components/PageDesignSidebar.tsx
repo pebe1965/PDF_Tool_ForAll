@@ -16,11 +16,15 @@ import {
 } from 'lucide-react';
 import {
   gradients,
+  isLineArtSymbol,
   occasions,
+  type BackdropStyle,
   type Motif,
   type PageDesign,
   type PaperPattern,
+  type PaperTexture,
 } from '../lib/pageDesign';
+import type { CardFrameStyle } from '../lib/cardTemplates';
 
 export type DesignSidebarTab = 'color' | 'motifs' | 'templates';
 
@@ -46,6 +50,55 @@ const PAPER_PATTERNS: { id: PaperPattern; label: string }[] = [
   { id: 'grid-large', label: 'Kariert 10 mm' },
   { id: 'dotted', label: 'Punktraster' },
 ];
+
+const PAPER_TEXTURES: { id: PaperTexture; label: string }[] = [
+  { id: 'none', label: 'Glatt' },
+  { id: 'kraft', label: 'Kraftpapier' },
+  { id: 'linen', label: 'Leinen' },
+  { id: 'chalkboard', label: 'Schiefer' },
+  { id: 'watercolor', label: 'Aquarell' },
+];
+
+const BACKDROP_STYLES: { id: BackdropStyle; label: string }[] = [
+  { id: 'none', label: 'Keine' },
+  { id: 'arch', label: 'Rundbogen' },
+  { id: 'split-left', label: 'Spalte links' },
+  { id: 'split-top', label: 'Kopfbogen' },
+  { id: 'waves', label: 'Wellen' },
+];
+
+const PAGE_FRAMES: { id: CardFrameStyle; label: string }[] = [
+  { id: 'none', label: 'Ohne' },
+  { id: 'thin', label: 'Fein' },
+  { id: 'double', label: 'Doppel' },
+  { id: 'art-deco', label: 'Art-Déco' },
+  { id: 'corner-stars', label: 'Eck-Sterne' },
+  { id: 'rounded', label: 'Rund' },
+];
+
+const LINE_ART_QUICK_COLORS = [
+  { name: 'Gold', hex: '#C9A45C' },
+  { name: 'Schwarz', hex: '#1D1D1F' },
+  { name: 'Cremeweiß', hex: '#F8F5EE' },
+  { name: 'Tannengrün', hex: '#1B4332' },
+  { name: 'Terrakotta', hex: '#9A4B32' },
+  { name: 'Rosé', hex: '#B56576' },
+];
+
+function motifButtonIcon(symbol: string, label: string): string {
+  if (symbol === label) return '🔴';
+  if (symbol.startsWith('line-')) {
+    if (symbol.includes('eucalyptus') || symbol.includes('vine') || symbol.includes('laurel')) return '🌿';
+    if (symbol.includes('floral')) return '✿';
+    if (symbol.includes('divider') || symbol.includes('wave')) return '━';
+    if (symbol.includes('coffee')) return '☕';
+    if (symbol.includes('wine') || symbol.includes('cocktail')) return '🥂';
+    if (symbol.includes('cutlery')) return '🍴';
+    if (symbol.includes('cake')) return '🍰';
+    return '✦';
+  }
+  return symbol;
+}
 
 export interface PageDesignSidebarProps {
   currentPage: number;
@@ -80,7 +133,7 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
   onClose,
   templatesContent,
 }) => {
-  const [occasion, setOccasion] = useState('Weihnachten');
+  const [occasion, setOccasion] = useState('Botanik & Line-Art');
   const [appliedAllFeedback, setAppliedAllFeedback] = useState(false);
 
   const selectedMotif =
@@ -102,12 +155,14 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
     const count = design.motifs.length;
     const offsetX = ((count % 3) - 1) * 0.14;
     const offsetY = (Math.floor(count / 3) % 3 - 1) * 0.12;
+    const isLine = isLineArtSymbol(symbol);
     const nextMotif: Motif = {
       symbol,
       x: Math.max(0.15, Math.min(0.85, 0.5 + offsetX)),
       y: Math.max(0.15, Math.min(0.85, 0.35 + offsetY)),
-      size: 0.18,
+      size: symbol.includes('divider') || symbol.includes('wave') ? 0.34 : 0.2,
       rotation: 0,
+      ...(isLine ? { color: '#C9A45C' } : {}),
     };
     onChangeDesign({ motifs: [...design.motifs, nextMotif] });
     onSelectMotifIndex(count);
@@ -369,6 +424,114 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
               )}
             </div>
 
+            {/* Material-Textur */}
+            <div className="space-y-2 pt-1 border-t border-slate-100">
+              <h3 className="font-bold text-slate-800">Papier- &amp; Material-Textur</h3>
+              <div className="grid grid-cols-3 gap-1">
+                {PAPER_TEXTURES.map((t) => {
+                  const active = (design.texture || 'none') === t.id;
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => onChangeDesign({ texture: t.id })}
+                      className={`px-2 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                        active
+                          ? 'border-violet-500 bg-violet-50 text-violet-800 font-semibold'
+                          : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Hintergrund-Fläche (Rundbogen, Spalte, Wellen) */}
+            <div className="space-y-2 pt-1 border-t border-slate-100">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-slate-800">Hintergrund-Fläche</h3>
+                {(design.backdropStyle || 'none') !== 'none' && (
+                  <label className="flex items-center gap-1 text-[10px] text-slate-600 cursor-pointer">
+                    <span>Farbe</span>
+                    <input
+                      type="color"
+                      value={design.backdropColor || '#FBF7F0'}
+                      onChange={(e) => onChangeDesign({ backdropColor: e.target.value })}
+                      className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+                    />
+                  </label>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {BACKDROP_STYLES.map((b) => {
+                  const active = (design.backdropStyle || 'none') === b.id;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() =>
+                        onChangeDesign({
+                          backdropStyle: b.id,
+                          backdropColor: design.backdropColor || '#FBF7F0',
+                        })
+                      }
+                      className={`px-2 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                        active
+                          ? 'border-violet-500 bg-violet-50 text-violet-800 font-semibold'
+                          : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {b.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Dekorativer Seitenrahmen */}
+            <div className="space-y-2 pt-1 border-t border-slate-100">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-slate-800">Seitenrahmen</h3>
+                {(design.cardFrame || 'none') !== 'none' && (
+                  <label className="flex items-center gap-1 text-[10px] text-slate-600 cursor-pointer">
+                    <span>Farbe</span>
+                    <input
+                      type="color"
+                      value={design.cardFrameColor || '#C9A45C'}
+                      onChange={(e) => onChangeDesign({ cardFrameColor: e.target.value })}
+                      className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+                    />
+                  </label>
+                )}
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {PAGE_FRAMES.map((f) => {
+                  const active = (design.cardFrame || 'none') === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() =>
+                        onChangeDesign({
+                          cardFrame: f.id,
+                          cardFrameColor: design.cardFrameColor || '#C9A45C',
+                        })
+                      }
+                      className={`px-2 py-1.5 rounded-xl border text-[11px] font-medium transition cursor-pointer ${
+                        active
+                          ? 'border-violet-500 bg-violet-50 text-violet-800 font-semibold'
+                          : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Papier-Lineatur */}
             <div className="space-y-2 pt-1 border-t border-slate-100">
               <h3 className="font-bold text-slate-800">Papier-Lineatur</h3>
@@ -456,7 +619,7 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
                     onClick={() => handleAddMotif(symbol)}
                     className="rounded-xl border border-slate-200 bg-white hover:border-violet-400 hover:bg-violet-50/60 px-2.5 py-1.5 text-xs font-medium text-slate-800 transition cursor-pointer flex items-center gap-1"
                   >
-                    <span>{symbol === label ? '🔴' : symbol}</span>
+                    <span>{motifButtonIcon(symbol, label)}</span>
                     <span>{label}</span>
                   </button>
                 ))}
@@ -545,30 +708,50 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
                   </div>
                 </div>
 
-                <label className="flex items-center justify-between gap-2 text-slate-700">
-                  <span>Darstellung</span>
-                  <select
-                    className="border border-slate-200 rounded-lg px-2 py-1 bg-white text-xs"
-                    value={selectedMotif.style ?? 'original'}
-                    onChange={(e) =>
-                      updateSelectedMotif({ style: e.target.value as Motif['style'] })
-                    }
-                  >
-                    <option value="original">Originalfarben</option>
-                    <option value="silhouette">Silhouette</option>
-                  </select>
-                </label>
-
-                {selectedMotif.style === 'silhouette' && (
+                {!isLineArtSymbol(selectedMotif.symbol) && (
                   <label className="flex items-center justify-between gap-2 text-slate-700">
-                    <span>Motivfarbe</span>
-                    <input
-                      type="color"
-                      value={selectedMotif.color ?? design.start}
-                      onChange={(e) => updateSelectedMotif({ color: e.target.value })}
-                      className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
-                    />
+                    <span>Darstellung</span>
+                    <select
+                      className="border border-slate-200 rounded-lg px-2 py-1 bg-white text-xs"
+                      value={selectedMotif.style ?? 'original'}
+                      onChange={(e) =>
+                        updateSelectedMotif({ style: e.target.value as Motif['style'] })
+                      }
+                    >
+                      <option value="original">Originalfarben</option>
+                      <option value="silhouette">Silhouette</option>
+                    </select>
                   </label>
+                )}
+
+                {(isLineArtSymbol(selectedMotif.symbol) || selectedMotif.style === 'silhouette') && (
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-slate-700">
+                      <span>Grafikfarbe</span>
+                      <input
+                        type="color"
+                        value={selectedMotif.color ?? '#C9A45C'}
+                        onChange={(e) => updateSelectedMotif({ color: e.target.value })}
+                        className="w-7 h-7 rounded cursor-pointer border-0 bg-transparent"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      {LINE_ART_QUICK_COLORS.map((c) => (
+                        <button
+                          key={c.hex}
+                          type="button"
+                          title={c.name}
+                          style={{ backgroundColor: c.hex }}
+                          onClick={() => updateSelectedMotif({ color: c.hex })}
+                          className={`w-5 h-5 rounded-full border cursor-pointer ${
+                            (selectedMotif.color ?? '').toLowerCase() === c.hex.toLowerCase()
+                              ? 'ring-2 ring-violet-600 ring-offset-1 border-violet-500'
+                              : 'border-slate-300'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                  </div>
                 )}
 
                 <label className="block space-y-1">

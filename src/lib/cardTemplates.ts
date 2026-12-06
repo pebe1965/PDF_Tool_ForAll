@@ -19,7 +19,14 @@ export type CardLayoutId =
   | 'letter-din5008-a';
 
 export type CardGuidesPrintMode = 'screen-only' | 'edge-marks' | 'full-lines';
-export type CardFrameStyle = 'none' | 'thin' | 'double' | 'rounded' | 'dashed';
+export type CardFrameStyle =
+  | 'none'
+  | 'thin'
+  | 'double'
+  | 'rounded'
+  | 'dashed'
+  | 'art-deco'
+  | 'corner-stars';
 
 export interface CardZone {
   x: number; // normalized 0..1
@@ -332,6 +339,89 @@ export const CARD_LAYOUT_MAP = new Map<CardLayoutId, CardLayoutDefinition>(
 );
 
 /**
+ * Zeichnet einen dekorativen Rahmen (auch Art-Déco mit nach innen gebogenen Ecken oder Eck-Sternen)
+ * in das angegebene Rechteck. Wird sowohl für Karten-Zonen als auch für ganze Seiten genutzt.
+ */
+export function drawDecorativeFrame(
+  ctx: CanvasRenderingContext2D,
+  style: CardFrameStyle,
+  color: string,
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+  scaleUnit: number
+) {
+  if (style === 'none' || rw <= 8 || rh <= 8) return;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = Math.max(1, 1.5 * scaleUnit);
+
+  if (style === 'dashed') {
+    ctx.setLineDash([6 * scaleUnit, 4 * scaleUnit]);
+    ctx.strokeRect(rx, ry, rw, rh);
+  } else if (style === 'rounded') {
+    const r = Math.min(14 * scaleUnit, rw * 0.12, rh * 0.12);
+    ctx.beginPath();
+    ctx.roundRect(rx, ry, rw, rh, r);
+    ctx.stroke();
+  } else if (style === 'art-deco') {
+    // Nach innen gebogene Ecken (wie edle Fine-Dining-Menükarten) + feiner Innenrahmen
+    const c = Math.min(20 * scaleUnit, rw * 0.12, rh * 0.12);
+    const traceNotched = (x: number, y: number, w: number, h: number, r: number) => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.lineTo(x + w - r, y);
+      ctx.arc(x + w, y, r, Math.PI, Math.PI / 2, true);
+      ctx.lineTo(x + w, y + h - r);
+      ctx.arc(x + w, y + h, r, -Math.PI / 2, Math.PI, true);
+      ctx.lineTo(x + r, y + h);
+      ctx.arc(x, y + h, r, 0, -Math.PI / 2, true);
+      ctx.lineTo(x, y + r);
+      ctx.arc(x, y, r, Math.PI / 2, 0, true);
+      ctx.closePath();
+      ctx.stroke();
+    };
+    traceNotched(rx, ry, rw, rh, c);
+    const inset = Math.max(3.5, 5 * scaleUnit);
+    ctx.lineWidth = Math.max(0.7, 0.9 * scaleUnit);
+    traceNotched(rx + inset, ry + inset, rw - inset * 2, rh - inset * 2, Math.max(4, c * 0.72));
+  } else if (style === 'corner-stars') {
+    ctx.strokeRect(rx, ry, rw, rh);
+    const inset = Math.max(3.5, 5 * scaleUnit);
+    ctx.lineWidth = Math.max(0.7, 0.85 * scaleUnit);
+    ctx.strokeRect(rx + inset, ry + inset, rw - inset * 2, rh - inset * 2);
+    const starR = Math.max(4.5, 6.5 * scaleUnit);
+    const drawFourPointStar = (cx: number, cy: number, r: number) => {
+      ctx.beginPath();
+      for (let i = 0; i < 8; i++) {
+        const rad = i % 2 === 0 ? r : r * 0.28;
+        const a = (i * Math.PI) / 4;
+        const px = cx + Math.cos(a) * rad;
+        const py = cy + Math.sin(a) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawFourPointStar(rx, ry, starR);
+    drawFourPointStar(rx + rw, ry, starR);
+    drawFourPointStar(rx, ry + rh, starR);
+    drawFourPointStar(rx + rw, ry + rh, starR);
+  } else {
+    ctx.strokeRect(rx, ry, rw, rh);
+    if (style === 'double') {
+      const inset = Math.max(3, 4.5 * scaleUnit);
+      ctx.lineWidth = Math.max(0.75, 0.9 * scaleUnit);
+      ctx.strokeRect(rx + inset, ry + inset, rw - inset * 2, rh - inset * 2);
+    }
+  }
+  ctx.restore();
+}
+
+/**
  * Zeichnet millimetergenaue DIN-5008-Briefbogen-Hilfen (Form B oder Form A):
  * - Am Bildschirm: Briefkopf-Zone, Absenderzeile, 85×45 mm Adress-Sichtfenster,
  *   Infoblock, Satzspiegel-Ränder (25 / 20 mm), Fußzeile + Falt- & Lochmarken.
@@ -635,7 +725,6 @@ export function drawCardLayoutOverlay(
 
   // 1. Optionaler dekorativer Rahmen innerhalb jeder Karten-Zone (wird immer mitgedruckt!)
   if (frameStyle !== 'none') {
-    ctx.strokeStyle = frameColor;
     for (const zone of layout.zones) {
       if (zone.label?.includes('Abschnitt')) continue;
       const pad = Math.min(zone.w * w, zone.h * h) * 0.065;
@@ -643,27 +732,7 @@ export function drawCardLayoutOverlay(
       const ry = zone.y * h + pad;
       const rw = zone.w * w - pad * 2;
       const rh = zone.h * h - pad * 2;
-      if (rw <= 8 || rh <= 8) continue;
-
-      ctx.save();
-      ctx.lineWidth = Math.max(1, 1.5 * scaleUnit);
-      if (frameStyle === 'dashed') {
-        ctx.setLineDash([6 * scaleUnit, 4 * scaleUnit]);
-      }
-      if (frameStyle === 'rounded') {
-        const r = Math.min(14 * scaleUnit, rw * 0.12, rh * 0.12);
-        ctx.beginPath();
-        ctx.roundRect(rx, ry, rw, rh, r);
-        ctx.stroke();
-      } else {
-        ctx.strokeRect(rx, ry, rw, rh);
-        if (frameStyle === 'double') {
-          const inset = Math.max(3, 4.5 * scaleUnit);
-          ctx.lineWidth = Math.max(0.75, 0.9 * scaleUnit);
-          ctx.strokeRect(rx + inset, ry + inset, rw - inset * 2, rh - inset * 2);
-        }
-      }
-      ctx.restore();
+      drawDecorativeFrame(ctx, frameStyle, frameColor, rx, ry, rw, rh, scaleUnit);
     }
   }
 
@@ -794,6 +863,8 @@ export interface StarterTextBlock {
   isBold?: boolean;
   isItalic?: boolean;
   textAlign?: 'left' | 'center' | 'right';
+  letterSpacing?: number;
+  lineHeight?: number;
 }
 
 export interface DesignTemplatePreset {
@@ -1531,6 +1602,520 @@ export const DESIGN_TEMPLATE_PRESETS: DesignTemplatePreset[] = [
         color: '#1E293B',
         fontFamily: 'Helvetica',
         textAlign: 'left',
+      },
+    ],
+  },
+
+  // --- Menü-, Café- & Event-Vorlagen ---
+  {
+    id: 'menu-fine-dining-emerald',
+    name: 'Fine-Dining-Menü (Gold)',
+    occasion: 'Menü & Event',
+    subtitle: 'Dunkelgrün mit Art-Déco-Goldrahmen & Zierlinien',
+    previewGradient: 'linear-gradient(135deg, #133429, #1f4f3e)',
+    badge: 'Menükarte',
+    orientation: 'portrait',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#133429',
+        end: '#1B4637',
+        gradient: true,
+        opacity: 100,
+        intensity: 85,
+        texture: 'linen',
+        cardFrame: 'art-deco',
+        cardFrameColor: '#D4B26A',
+        motifs: [
+          { symbol: 'line-sparkles', x: 0.16, y: 0.12, size: 0.08, color: '#D4B26A', opacity: 80 },
+          { symbol: 'line-sparkles', x: 0.84, y: 0.88, size: 0.08, color: '#D4B26A', opacity: 80 },
+          { symbol: 'line-divider-star', x: 0.5, y: 0.21, size: 0.36, color: '#D4B26A' },
+          { symbol: 'line-divider-diamond', x: 0.5, y: 0.78, size: 0.3, color: '#D4B26A', opacity: 85 },
+        ],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 0.15,
+        y: 0.1,
+        width: 0.7,
+        text: 'MENU',
+        fontSize: 34,
+        color: '#E8CC88',
+        fontFamily: 'Cinzel',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 10,
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.26,
+        width: 0.64,
+        text: 'VORSPEISEN',
+        fontSize: 12,
+        color: '#D4B26A',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 4,
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.31,
+        width: 0.64,
+        text: 'Kürbiscremesuppe mit gerösteten Kernen · 8,50 €\nBurrata auf Strauchtomaten & Basilikumöl · 12,90 €',
+        fontSize: 11.5,
+        color: '#F4EFE4',
+        fontFamily: 'Playfair Display',
+        textAlign: 'center',
+        lineHeight: 1.65,
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.44,
+        width: 0.64,
+        text: 'HAUPTGÄNGE',
+        fontSize: 12,
+        color: '#D4B26A',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 4,
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.49,
+        width: 0.64,
+        text: 'Rinderfilet an Rosmarinjus & Kartoffelgratin · 29,50 €\nGebratenes Zanderfilet auf Safranrisotto · 24,90 €\nTrüffel-Tagliatelle mit gereiftem Parmesan · 19,50 €',
+        fontSize: 11.5,
+        color: '#F4EFE4',
+        fontFamily: 'Playfair Display',
+        textAlign: 'center',
+        lineHeight: 1.65,
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.66,
+        width: 0.64,
+        text: 'DESSERTS',
+        fontSize: 12,
+        color: '#D4B26A',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 4,
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.71,
+        width: 0.64,
+        text: 'Crème Brûlée mit Bourbon-Vanille · 8,90 €\nWarmes Schokoladenküchlein & Beerensorbet · 9,50 €',
+        fontSize: 11.5,
+        color: '#F4EFE4',
+        fontFamily: 'Playfair Display',
+        textAlign: 'center',
+        lineHeight: 1.65,
+      },
+      {
+        pageNumber: 1,
+        x: 0.2,
+        y: 0.84,
+        width: 0.6,
+        text: 'RESTAURANT · BISTRO · GENUSS',
+        fontSize: 9.5,
+        color: '#C7B07B',
+        fontFamily: 'Montserrat',
+        textAlign: 'center',
+        letterSpacing: 3,
+      },
+    ],
+  },
+  {
+    id: 'menu-coffee-arch',
+    name: 'Coffee & Café Menu',
+    occasion: 'Menü & Event',
+    subtitle: 'Terrakotta mit cremefarbenem Rundbogen & Kaffeetasse',
+    previewGradient: 'linear-gradient(135deg, #9a4b32, #fbf6ee)',
+    badge: 'Café-Karte',
+    orientation: 'portrait',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#9A4B32',
+        end: '#863E28',
+        gradient: true,
+        opacity: 100,
+        intensity: 100,
+        texture: 'kraft',
+        backdropStyle: 'arch',
+        backdropColor: '#FBF6EE',
+        motifs: [
+          { symbol: 'line-coffee', x: 0.5, y: 0.14, size: 0.13, color: '#9A4B32' },
+          { symbol: 'line-wave', x: 0.5, y: 0.34, size: 0.34, color: '#C48A6A' },
+          { symbol: 'line-cake-slice', x: 0.5, y: 0.87, size: 0.11, color: '#9A4B32', opacity: 85 },
+        ],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.21,
+        width: 0.64,
+        text: 'coffee',
+        fontSize: 38,
+        color: '#7C321D',
+        fontFamily: 'Playfair Display',
+        isBold: true,
+        textAlign: 'center',
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.29,
+        width: 0.64,
+        text: 'M E N U',
+        fontSize: 13,
+        color: '#9A4B32',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 5,
+      },
+      {
+        pageNumber: 1,
+        x: 0.16,
+        y: 0.4,
+        width: 0.68,
+        text: 'HEISSGETRÄNKE',
+        fontSize: 11.5,
+        color: '#9A4B32',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'left',
+        letterSpacing: 3,
+      },
+      {
+        pageNumber: 1,
+        x: 0.16,
+        y: 0.44,
+        width: 0.68,
+        text: 'Espresso / Doppelter Espresso ................... 2,60 € / 3,40 €\nCappuccino mit feinem Milchschaum ..................... 3,80 €\nFlat White (Hafer- oder Vollmilch) .................... 4,20 €\nLatte Macchiato Karamell .............................. 4,50 €',
+        fontSize: 10.5,
+        color: '#3D271E',
+        fontFamily: 'Montserrat',
+        textAlign: 'left',
+        lineHeight: 1.65,
+      },
+      {
+        pageNumber: 1,
+        x: 0.16,
+        y: 0.63,
+        width: 0.68,
+        text: 'KUCHEN & GEBÄCK',
+        fontSize: 11.5,
+        color: '#9A4B32',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'left',
+        letterSpacing: 3,
+      },
+      {
+        pageNumber: 1,
+        x: 0.16,
+        y: 0.67,
+        width: 0.68,
+        text: 'Hausgemachter Käsekuchen .............................. 4,20 €\nZimtschnecke ofenwarm ................................. 3,60 €\nButtercroissant mit Marmelade ......................... 3,20 €',
+        fontSize: 10.5,
+        color: '#3D271E',
+        fontFamily: 'Montserrat',
+        textAlign: 'left',
+        lineHeight: 1.65,
+      },
+    ],
+  },
+  {
+    id: 'menu-kraft-botanical',
+    name: 'Kraftpapier & Botanik',
+    occasion: 'Menü & Event',
+    subtitle: 'Kraftpapier-Look mit linker Spalte & Eukalyptus-Zweigen',
+    previewGradient: 'linear-gradient(135deg, #c6a989, #b2906c)',
+    badge: 'Botanik-Stil',
+    orientation: 'portrait',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#CBB193',
+        end: '#C2A584',
+        gradient: true,
+        opacity: 100,
+        intensity: 80,
+        texture: 'kraft',
+        backdropStyle: 'split-left',
+        backdropColor: '#B89876',
+        cardFrame: 'thin',
+        cardFrameColor: '#4A3828',
+        motifs: [
+          { symbol: 'line-floral-corner', x: 0.17, y: 0.14, size: 0.22, color: '#3B2B1F', opacity: 80 },
+          { symbol: 'line-eucalyptus', x: 0.17, y: 0.84, size: 0.26, color: '#3B2B1F', opacity: 80, rotation: 18 },
+        ],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 0.06,
+        y: 0.42,
+        width: 0.22,
+        text: 'M E\nN U',
+        fontSize: 28,
+        color: '#2F2218',
+        fontFamily: 'Cinzel',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 4,
+        lineHeight: 1.3,
+      },
+      {
+        pageNumber: 1,
+        x: 0.4,
+        y: 0.14,
+        width: 0.5,
+        text: 'SALATE & BOWLS',
+        fontSize: 12,
+        color: '#2F2218',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'left',
+        letterSpacing: 3,
+      },
+      {
+        pageNumber: 1,
+        x: 0.4,
+        y: 0.19,
+        width: 0.5,
+        text: 'Wildkräutersalat mit Ziegenkäse · 11,50 €\nBuddha Bowl mit Avocado & Quinoa · 13,90 €',
+        fontSize: 11,
+        color: '#3B2B1F',
+        fontFamily: 'Playfair Display',
+        textAlign: 'left',
+        lineHeight: 1.65,
+      },
+      {
+        pageNumber: 1,
+        x: 0.4,
+        y: 0.38,
+        width: 0.5,
+        text: 'HAUPTGERICHTE',
+        fontSize: 12,
+        color: '#2F2218',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'left',
+        letterSpacing: 3,
+      },
+      {
+        pageNumber: 1,
+        x: 0.4,
+        y: 0.43,
+        width: 0.5,
+        text: 'Ofengemüse auf Kräuterpolenta · 16,50 €\nPasta mit Waldpilzen & Thymian · 17,90 €\nSauerteig-Flammkuchen klassisch · 12,50 €',
+        fontSize: 11,
+        color: '#3B2B1F',
+        fontFamily: 'Playfair Display',
+        textAlign: 'left',
+        lineHeight: 1.65,
+      },
+      {
+        pageNumber: 1,
+        x: 0.4,
+        y: 0.67,
+        width: 0.5,
+        text: 'GETRÄNKE',
+        fontSize: 12,
+        color: '#2F2218',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'left',
+        letterSpacing: 3,
+      },
+      {
+        pageNumber: 1,
+        x: 0.4,
+        y: 0.72,
+        width: 0.5,
+        text: 'Hausgemachte Zitronen-Minz-Limo · 4,50 €\nBio-Apfelschorle naturtrüb · 3,90 €\nGrauburgunder trocken 0,2 l · 6,80 €',
+        fontSize: 11,
+        color: '#3B2B1F',
+        fontFamily: 'Playfair Display',
+        textAlign: 'left',
+        lineHeight: 1.65,
+      },
+    ],
+  },
+  {
+    id: 'menu-dinner-party-cream',
+    name: 'Dinner-Party-Menü',
+    occasion: 'Menü & Event',
+    subtitle: 'Minimalistisches Creme mit Botanik-Ecken & Schreibschrift',
+    previewGradient: 'linear-gradient(135deg, #faf7f2, #efe8dc)',
+    badge: 'Event-Menü',
+    orientation: 'portrait',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#FAF7F2',
+        end: '#F5EFE6',
+        gradient: true,
+        opacity: 100,
+        intensity: 65,
+        texture: 'linen',
+        cardFrame: 'corner-stars',
+        cardFrameColor: '#9C8A6E',
+        motifs: [
+          { symbol: 'line-vine', x: 0.15, y: 0.12, size: 0.2, color: '#6B7A62', opacity: 75, rotation: 90 },
+          { symbol: 'line-vine', x: 0.85, y: 0.88, size: 0.2, color: '#6B7A62', opacity: 75, rotation: 270 },
+          { symbol: 'line-cutlery', x: 0.5, y: 0.12, size: 0.1, color: '#9C8A6E', opacity: 85 },
+        ],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 0.16,
+        y: 0.18,
+        width: 0.68,
+        text: 'Dinner Party',
+        fontSize: 36,
+        color: '#2F362C',
+        fontFamily: 'Dancing Script',
+        isBold: true,
+        textAlign: 'center',
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.27,
+        width: 0.64,
+        text: 'MENÜFOLGE',
+        fontSize: 11,
+        color: '#8C7A5B',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 6,
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.36,
+        width: 0.64,
+        text: 'APERITIF\nWinzersekt & Rosmarin-Spritz\n\nVORSPEISE\nCarpaccio von der Roten Bete mit Walnüssen\n\nHAUPTGANG\nGeschmorte Ochsenbäckchen oder Pilzrisotto\n\nDESSERT\nTiramisu nach Hausrezept',
+        fontSize: 12,
+        color: '#333830',
+        fontFamily: 'Playfair Display',
+        textAlign: 'center',
+        lineHeight: 1.6,
+      },
+    ],
+  },
+  {
+    id: 'menu-cocktail-chalkboard',
+    name: 'Cocktail- & Barkarte',
+    occasion: 'Menü & Event',
+    subtitle: 'Dunkle Schiefertafel mit goldenem Cocktailglas & Funken',
+    previewGradient: 'linear-gradient(135deg, #1b2026, #2c3440)',
+    badge: 'Barkarte',
+    orientation: 'portrait',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#1B2026',
+        end: '#262D36',
+        gradient: true,
+        opacity: 100,
+        intensity: 90,
+        texture: 'chalkboard',
+        cardFrame: 'double',
+        cardFrameColor: '#E0BE74',
+        motifs: [
+          { symbol: 'line-cocktail', x: 0.5, y: 0.14, size: 0.14, color: '#E0BE74' },
+          { symbol: 'line-divider-star', x: 0.5, y: 0.32, size: 0.36, color: '#E0BE74' },
+          { symbol: 'line-sparkles', x: 0.18, y: 0.2, size: 0.08, color: '#E0BE74', opacity: 70 },
+          { symbol: 'line-sparkles', x: 0.82, y: 0.2, size: 0.08, color: '#E0BE74', opacity: 70 },
+        ],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 0.15,
+        y: 0.22,
+        width: 0.7,
+        text: 'COCKTAILS',
+        fontSize: 30,
+        color: '#F5DC98',
+        fontFamily: 'Cinzel',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 7,
+      },
+      {
+        pageNumber: 1,
+        x: 0.16,
+        y: 0.38,
+        width: 0.68,
+        text: 'SIGNATURE DRINKS',
+        fontSize: 11.5,
+        color: '#E0BE74',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 4,
+      },
+      {
+        pageNumber: 1,
+        x: 0.16,
+        y: 0.44,
+        width: 0.68,
+        text: 'Gin Basil Smash · Frisches Basilikum, Zitrone · 10,50 €\nEspresso Martini · Vodka, Kaffeelikör, Espresso · 11,00 €\nAperol Spritz · Prosecco, Soda, Orange · 7,90 €\nMoscow Mule · Vodka, Ginger Beer, Limette · 9,80 €',
+        fontSize: 11,
+        color: '#F1F5F9',
+        fontFamily: 'Montserrat',
+        textAlign: 'center',
+        lineHeight: 1.75,
+      },
+      {
+        pageNumber: 1,
+        x: 0.16,
+        y: 0.69,
+        width: 0.68,
+        text: 'ALKOHOLFREI',
+        fontSize: 11.5,
+        color: '#E0BE74',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 4,
+      },
+      {
+        pageNumber: 1,
+        x: 0.16,
+        y: 0.74,
+        width: 0.68,
+        text: 'Virgin Mojito · Minze, Limette, Rohrzucker · 6,90 €\nMaracuja-Ingwer-Cooler · 6,50 €',
+        fontSize: 11,
+        color: '#F1F5F9',
+        fontFamily: 'Montserrat',
+        textAlign: 'center',
+        lineHeight: 1.75,
       },
     ],
   },

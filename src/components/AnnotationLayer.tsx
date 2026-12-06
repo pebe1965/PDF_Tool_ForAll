@@ -740,10 +740,20 @@ const TextAnnotationItem: React.FC<{
               className="w-6 h-5 cursor-pointer" />}
             <label className="flex items-center gap-1">Drehung
               <input type="range" min="-180" max="180" value={textAnn.rotation || 0}
-                onChange={e => onUpdate({ ...textAnn, rotation: Number(e.target.value) })} className="w-24" />
-              <span className="w-9 text-right">{textAnn.rotation || 0}°</span>
+                onChange={e => onUpdate({ ...textAnn, rotation: Number(e.target.value) })} className="w-20" />
+              <span className="w-8 text-right">{textAnn.rotation || 0}°</span>
             </label>
             {!!textAnn.rotation && <button title="Drehung zurücksetzen" onClick={() => onUpdate({ ...textAnn, rotation: 0 })}>↺</button>}
+            <label className="flex items-center gap-1" title="Buchstabenabstand (z. B. für gesperrte Überschriften wie M E N U)">Abstand
+              <input type="range" min="0" max="14" step="0.5" value={textAnn.letterSpacing || 0}
+                onChange={e => onUpdate({ ...textAnn, letterSpacing: Number(e.target.value) })} className="w-16" />
+              <span className="w-6 text-right">{textAnn.letterSpacing || 0}</span>
+            </label>
+            <label className="flex items-center gap-1" title="Zeilenabstand">Zeile
+              <input type="range" min="1" max="2.2" step="0.1" value={textAnn.lineHeight || 1.4}
+                onChange={e => onUpdate({ ...textAnn, lineHeight: Number(e.target.value) })} className="w-14" />
+              <span className="w-7 text-right">{(textAnn.lineHeight || 1.4).toFixed(1)}</span>
+            </label>
           </div>
         </div>
       )}
@@ -789,7 +799,8 @@ const TextAnnotationItem: React.FC<{
             style={{
               fontSize: `${displayFontSize}px`,
               color: textAnn.color,
-              lineHeight: '1.45',
+              lineHeight: String(textAnn.lineHeight || 1.45),
+              letterSpacing: textAnn.letterSpacing ? `${textAnn.letterSpacing * zoom}px` : undefined,
               fontFamily: getFontFamilyCss(textAnn.fontFamily),
               fontWeight: textAnn.isBold ? 'bold' : 'normal',
               fontStyle: textAnn.isItalic ? 'italic' : 'normal',
@@ -812,6 +823,8 @@ const TextAnnotationItem: React.FC<{
               fontFamily: getFontFamilyCss(textAnn.fontFamily),
               color: textAnn.color,
               textAlign: align,
+              letterSpacing: textAnn.letterSpacing ? `${textAnn.letterSpacing * zoom}px` : undefined,
+              lineHeight: textAnn.lineHeight ? String(textAnn.lineHeight) : undefined,
             }}
             className="w-full select-text cursor-text leading-relaxed"
             title="Klicken zum direkten Bearbeiten (Checkboxen können direkt abgehakt werden)"
@@ -1133,8 +1146,22 @@ const ImageAnnotationItem: React.FC<{
     });
   };
 
-  const showToolbarBelow = topPx < 56;
+  const showToolbarBelow = topPx < 88;
   const toolbarOffsetLeft = Math.min(0, Math.max(-leftPx + 8, pageWidth - leftPx - 480));
+  const clipShape = imgAnn.clipShape || 'rounded';
+  const borderWidth = imgAnn.borderWidth || 0;
+  const borderColor = imgAnn.borderColor || '#FFFFFF';
+  const imageBorderRadius =
+    clipShape === 'circle'
+      ? '50%'
+      : clipShape === 'arch'
+      ? '50% 50% 0 0 / 38% 38% 0 0'
+      : clipShape === 'pill'
+      ? '9999px'
+      : clipShape === 'rect'
+      ? '0px'
+      : `${IMAGE_CORNER_RADIUS * scale}px`;
+  const usesCover = clipShape === 'circle' || clipShape === 'arch' || clipShape === 'pill';
 
   return (
     <div
@@ -1160,8 +1187,12 @@ const ImageAnnotationItem: React.FC<{
       <img
         src={imgAnn.dataUrl}
         alt={imgAnn.name || 'Bild'}
-        style={{ borderRadius: IMAGE_CORNER_RADIUS * scale }}
-        className="w-full h-full object-contain pointer-events-none"
+        style={{
+          borderRadius: imageBorderRadius,
+          border: borderWidth > 0 ? `${borderWidth * scale}px solid ${borderColor}` : undefined,
+          boxShadow: imgAnn.shadow ? `0 ${8 * scale}px ${22 * scale}px rgba(15, 23, 42, 0.28)` : undefined,
+        }}
+        className={`w-full h-full ${usesCover ? 'object-cover' : 'object-contain'} pointer-events-none`}
         draggable={false}
       />
 
@@ -1169,10 +1200,11 @@ const ImageAnnotationItem: React.FC<{
         <div
           style={{ left: `${toolbarOffsetLeft}px` }}
           className={`absolute ${
-            showToolbarBelow ? 'top-full mt-2.5' : '-top-12'
-          } flex items-center gap-1.5 bg-[#1D1D1F] text-white px-2.5 py-1.5 rounded-xl shadow-2xl text-xs z-50 select-none whitespace-nowrap border border-white/10`}
+            showToolbarBelow ? 'top-full mt-2.5' : 'bottom-full mb-2.5'
+          } flex flex-col gap-1.5 bg-[#1D1D1F] text-white px-2.5 py-1.5 rounded-xl shadow-2xl text-xs z-50 select-none whitespace-nowrap border border-white/10`}
           onPointerDown={(e) => e.stopPropagation()}
         >
+          <div className="flex items-center gap-1.5">
           <button
             onClick={toggleAspectLock}
             className={`flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-medium transition ${
@@ -1273,6 +1305,89 @@ const ImageAnnotationItem: React.FC<{
           >
             <Trash2 size={13} />
           </button>
+          </div>
+
+          {/* 2. Zeile: Bild-Maske (Form), Rahmen & Schatten */}
+          <div className="flex items-center gap-1.5 pt-1 border-t border-white/10 text-[11px]">
+            <span className="text-gray-400">Form:</span>
+            <div className="flex items-center gap-0.5 bg-white/10 p-0.5 rounded-lg">
+              {(
+                [
+                  { id: 'rounded', label: 'Rund' },
+                  { id: 'rect', label: 'Eckig' },
+                  { id: 'circle', label: 'Kreis' },
+                  { id: 'arch', label: 'Bogen' },
+                  { id: 'pill', label: 'Kapsel' },
+                ] as const
+              ).map((shape) => (
+                <button
+                  key={shape.id}
+                  type="button"
+                  onClick={() => {
+                    if (shape.id === 'circle') {
+                      const squareH = Math.min(0.92, (imgAnn.width * pageWidth) / Math.max(1, pageHeight));
+                      onUpdate({
+                        ...imgAnn,
+                        clipShape: 'circle',
+                        height: squareH,
+                        lockAspectRatio: false,
+                      });
+                    } else {
+                      onUpdate({ ...imgAnn, clipShape: shape.id });
+                    }
+                  }}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
+                    clipShape === shape.id
+                      ? 'bg-[#0071E3] text-white'
+                      : 'text-gray-300 hover:bg-white/20 hover:text-white'
+                  }`}
+                >
+                  {shape.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="w-[1px] h-3.5 bg-white/20" />
+
+            <label className="flex items-center gap-1 text-gray-300">
+              <span>Rahmen</span>
+              <select
+                value={borderWidth}
+                onChange={(e) =>
+                  onUpdate({
+                    ...imgAnn,
+                    borderWidth: Number(e.target.value),
+                    borderColor: imgAnn.borderColor || '#FFFFFF',
+                  })
+                }
+                className="bg-white/15 text-white rounded px-1 py-0.5 text-[10px]"
+              >
+                <option value={0} className="text-black">Ohne</option>
+                <option value={2} className="text-black">Fein</option>
+                <option value={5} className="text-black">Mittel</option>
+                <option value={9} className="text-black">Stark</option>
+              </select>
+            </label>
+            {borderWidth > 0 && (
+              <input
+                type="color"
+                aria-label="Rahmenfarbe"
+                title="Rahmenfarbe"
+                value={borderColor}
+                onChange={(e) => onUpdate({ ...imgAnn, borderColor: e.target.value })}
+                className="w-5 h-5 rounded cursor-pointer border-0 bg-transparent"
+              />
+            )}
+
+            <label className="flex items-center gap-1 text-gray-300 cursor-pointer ml-0.5">
+              <input
+                type="checkbox"
+                checked={!!imgAnn.shadow}
+                onChange={(e) => onUpdate({ ...imgAnn, shadow: e.target.checked })}
+              />
+              <span>Schatten</span>
+            </label>
+          </div>
         </div>
       )}
 

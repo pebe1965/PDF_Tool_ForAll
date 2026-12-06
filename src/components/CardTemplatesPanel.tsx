@@ -105,6 +105,7 @@ const LayoutMiniDiagram: React.FC<{ layout: CardLayoutDefinition; active: boolea
 
 const OCCASION_FILTERS = [
   'Alle',
+  'Menü & Event',
   'Briefkopf',
   'Weihnachten',
   'Geburtstag',
@@ -271,12 +272,14 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
                 </label>
               )}
             </div>
-            <div className="grid grid-cols-5 gap-1">
+            <div className="grid grid-cols-4 gap-1">
               {(
                 [
                   { id: 'none', label: 'Ohne' },
                   { id: 'thin', label: 'Fein' },
                   { id: 'double', label: 'Doppel' },
+                  { id: 'art-deco', label: 'Art-Déco' },
+                  { id: 'corner-stars', label: 'Sterne' },
                   { id: 'rounded', label: 'Rund' },
                   { id: 'dashed', label: 'Strich' },
                 ] as { id: CardFrameStyle; label: string }[]
@@ -374,6 +377,8 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
                   >
                     {preset.occasion === 'Briefkopf'
                       ? '✉️'
+                      : preset.occasion === 'Menü & Event'
+                      ? '🍽️'
                       : preset.pages[1]?.motifs[0]?.symbol &&
                         preset.pages[1].motifs[0].symbol !== 'Christbaumkugel'
                       ? preset.pages[1].motifs[0].symbol
