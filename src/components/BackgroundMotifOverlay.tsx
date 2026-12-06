@@ -188,11 +188,14 @@ export const BackgroundMotifOverlay: React.FC<BackgroundMotifOverlayProps> = ({
     <div
       ref={containerRef}
       className="absolute inset-0 z-30 touch-none select-none"
-      onClick={(e) => {
-        e.stopPropagation();
+      onPointerDown={(e) => {
         if (e.target === containerRef.current) {
+          e.stopPropagation();
           onSelectIndex(-1);
         }
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
       }}
       onPointerMove={handlePointerMove}
       onPointerUp={endDrag}
