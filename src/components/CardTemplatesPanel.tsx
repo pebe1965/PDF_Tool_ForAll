@@ -105,6 +105,7 @@ const LayoutMiniDiagram: React.FC<{ layout: CardLayoutDefinition; active: boolea
 
 const OCCASION_FILTERS = [
   'Alle',
+  'Planer & Kalender',
   'Menü & Event',
   'Briefkopf',
   'Weihnachten',
@@ -131,6 +132,7 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
   const activeLayoutId: CardLayoutId = design.cardLayout ?? 'none';
   const activeLayout = activeLayoutId !== 'none' ? CARD_LAYOUT_MAP.get(activeLayoutId) : undefined;
   const isLetterLayout = activeLayout?.category === 'letter';
+  const isPlannerLayout = activeLayout?.category === 'planner';
   const orientationMismatch =
     activeLayout &&
     ((activeLayout.orientation === 'landscape' && !isCurrentPageLandscape) ||
@@ -187,121 +189,162 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
             </div>
           )}
 
-          {/* Zonen-Hilfen am Bildschirm ein-/ausblenden (reine Druckvorschau) */}
-          <button
-            type="button"
-            onClick={() =>
-              onChangeDesign({ cardGuidesVisible: design.cardGuidesVisible === false })
-            }
-            className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
-              design.cardGuidesVisible !== false
-                ? 'bg-white border-violet-200 text-violet-900 hover:bg-violet-50'
-                : 'bg-slate-800 border-slate-800 text-white hover:bg-slate-700'
-            }`}
-          >
-            <span className="flex items-center gap-1.5">
-              {design.cardGuidesVisible !== false ? <Eye size={13} /> : <EyeOff size={13} />}
-              <span>
-                {design.cardGuidesVisible !== false
-                  ? 'Gestaltungs-Hilfen sichtbar'
-                  : 'Druckvorschau (Hilfen ausgeblendet)'}
-              </span>
-            </span>
-            <span className="text-[10px] opacity-80">
-              {design.cardGuidesVisible !== false ? 'Ausblenden' : 'Einblenden'}
-            </span>
-          </button>
-
-          {/* Linien beim Drucken/Speichern */}
-          <div className="space-y-1">
-            <div className="text-[11px] font-semibold text-slate-700 flex items-center justify-between">
-              <span>{isLetterLayout ? 'Falt- & Lochmarken beim Druck' : 'Falt- & Schneidelinien beim Druck'}</span>
-              {!isLetterLayout && (
-                <span className="text-[10px] font-normal text-slate-500">
-                  <span className="text-violet-600">■</span> Falz · <span className="text-rose-600">■</span> Schnitt
-                </span>
-              )}
-            </div>
-            <div className="grid grid-cols-3 gap-1">
-              {(
-                (isLetterLayout
-                  ? [
-                      { id: 'screen-only', label: 'Nur Bildschirm' },
-                      { id: 'edge-marks', label: 'Faltmarken' },
-                      { id: 'full-lines', label: '+ Fenster' },
-                    ]
-                  : [
-                      { id: 'screen-only', label: 'Nur Bildschirm' },
-                      { id: 'edge-marks', label: 'Randmarken' },
-                      { id: 'full-lines', label: 'Komplett' },
-                    ]) as { id: CardGuidesPrintMode; label: string }[]
-              ).map((opt) => {
-                const active =
-                  (design.cardGuidesPrint ?? activeLayout.defaultGuidesPrint) === opt.id;
-                return (
+          {/* Bei Planern: Kopfzeilen-Akzentfarbe statt Schnittlinien */}
+          {isPlannerLayout ? (
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
+                <span>Kopfzeilen-Farbe</span>
+                <input
+                  type="color"
+                  value={design.cardFrameColor ?? '#E8D5D7'}
+                  onChange={(e) => onChangeDesign({ cardFrameColor: e.target.value })}
+                  className="w-6 h-6 rounded border-0 bg-transparent cursor-pointer"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { name: 'Rosé', hex: '#E8D5D7' },
+                  { name: 'Salbei', hex: '#CFE0D4' },
+                  { name: 'Himmelblau', hex: '#D4E4F7' },
+                  { name: 'Sand', hex: '#ECE3CE' },
+                  { name: 'Lavendel', hex: '#E4DCF7' },
+                  { name: 'Pfirsich', hex: '#F7DFD0' },
+                ].map((c) => (
                   <button
-                    key={opt.id}
+                    key={c.hex}
                     type="button"
-                    onClick={() => onChangeDesign({ cardGuidesPrint: opt.id })}
-                    className={`py-1 px-1.5 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
-                      active
-                        ? 'bg-violet-600 text-white border-violet-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                    title={c.name}
+                    style={{ backgroundColor: c.hex }}
+                    onClick={() => onChangeDesign({ cardFrameColor: c.hex })}
+                    className={`w-6 h-6 rounded-full border cursor-pointer ${
+                      (design.cardFrameColor ?? '').toLowerCase() === c.hex.toLowerCase()
+                        ? 'ring-2 ring-violet-600 ring-offset-1 border-violet-500'
+                        : 'border-slate-300'
                     }`}
-                  >
-                    {opt.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Kartenrahmen pro Feld */}
-          <div className="space-y-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-semibold text-slate-700">Rahmen je Karte</span>
-              {(design.cardFrame ?? 'none') !== 'none' && (
-                <label className="flex items-center gap-1 text-[10px] text-slate-600 cursor-pointer">
-                  <span>Farbe</span>
-                  <input
-                    type="color"
-                    value={design.cardFrameColor ?? '#B8934A'}
-                    onChange={(e) => onChangeDesign({ cardFrameColor: e.target.value })}
-                    className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
                   />
-                </label>
-              )}
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-4 gap-1">
-              {(
-                [
-                  { id: 'none', label: 'Ohne' },
-                  { id: 'thin', label: 'Fein' },
-                  { id: 'double', label: 'Doppel' },
-                  { id: 'art-deco', label: 'Art-Déco' },
-                  { id: 'corner-stars', label: 'Sterne' },
-                  { id: 'rounded', label: 'Rund' },
-                  { id: 'dashed', label: 'Strich' },
-                ] as { id: CardFrameStyle; label: string }[]
-              ).map((f) => {
-                const active = (design.cardFrame ?? 'none') === f.id;
-                return (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={() => onChangeDesign({ cardFrame: f.id })}
-                    className={`py-1 rounded-lg border text-[10px] font-medium transition cursor-pointer ${
-                      active
-                        ? 'bg-violet-600 text-white border-violet-600'
-                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          ) : (
+            <>
+              {/* Zonen-Hilfen am Bildschirm ein-/ausblenden (reine Druckvorschau) */}
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeDesign({ cardGuidesVisible: design.cardGuidesVisible === false })
+                }
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold transition cursor-pointer ${
+                  design.cardGuidesVisible !== false
+                    ? 'bg-white border-violet-200 text-violet-900 hover:bg-violet-50'
+                    : 'bg-slate-800 border-slate-800 text-white hover:bg-slate-700'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  {design.cardGuidesVisible !== false ? <Eye size={13} /> : <EyeOff size={13} />}
+                  <span>
+                    {design.cardGuidesVisible !== false
+                      ? 'Gestaltungs-Hilfen sichtbar'
+                      : 'Druckvorschau (Hilfen ausgeblendet)'}
+                  </span>
+                </span>
+                <span className="text-[10px] opacity-80">
+                  {design.cardGuidesVisible !== false ? 'Ausblenden' : 'Einblenden'}
+                </span>
+              </button>
+
+              {/* Linien beim Drucken/Speichern */}
+              <div className="space-y-1">
+                <div className="text-[11px] font-semibold text-slate-700 flex items-center justify-between">
+                  <span>{isLetterLayout ? 'Falt- & Lochmarken beim Druck' : 'Falt- & Schneidelinien beim Druck'}</span>
+                  {!isLetterLayout && (
+                    <span className="text-[10px] font-normal text-slate-500">
+                      <span className="text-violet-600">■</span> Falz · <span className="text-rose-600">■</span> Schnitt
+                    </span>
+                  )}
+                </div>
+                <div className="grid grid-cols-3 gap-1">
+                  {(
+                    (isLetterLayout
+                      ? [
+                          { id: 'screen-only', label: 'Nur Bildschirm' },
+                          { id: 'edge-marks', label: 'Faltmarken' },
+                          { id: 'full-lines', label: '+ Fenster' },
+                        ]
+                      : [
+                          { id: 'screen-only', label: 'Nur Bildschirm' },
+                          { id: 'edge-marks', label: 'Randmarken' },
+                          { id: 'full-lines', label: 'Komplett' },
+                        ]) as { id: CardGuidesPrintMode; label: string }[]
+                  ).map((opt) => {
+                    const active =
+                      (design.cardGuidesPrint ?? activeLayout.defaultGuidesPrint) === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => onChangeDesign({ cardGuidesPrint: opt.id })}
+                        className={`py-1 px-1.5 rounded-lg border text-[11px] font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-violet-600 text-white border-violet-600'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* Kartenrahmen pro Feld */}
+              <div className="space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-semibold text-slate-700">Rahmen je Karte</span>
+                  {(design.cardFrame ?? 'none') !== 'none' && (
+                    <label className="flex items-center gap-1 text-[10px] text-slate-600 cursor-pointer">
+                      <span>Farbe</span>
+                      <input
+                        type="color"
+                        value={design.cardFrameColor ?? '#B8934A'}
+                        onChange={(e) => onChangeDesign({ cardFrameColor: e.target.value })}
+                        className="w-5 h-5 rounded border-0 bg-transparent cursor-pointer"
+                      />
+                    </label>
+                  )}
+                </div>
+                <div className="grid grid-cols-4 gap-1">
+                  {(
+                    [
+                      { id: 'none', label: 'Ohne' },
+                      { id: 'thin', label: 'Fein' },
+                      { id: 'double', label: 'Doppel' },
+                      { id: 'art-deco', label: 'Art-Déco' },
+                      { id: 'corner-stars', label: 'Sterne' },
+                      { id: 'crossed', label: 'Gekreuzt' },
+                      { id: 'gala', label: 'Gala' },
+                      { id: 'rounded', label: 'Rund' },
+                    ] as { id: CardFrameStyle; label: string }[]
+                  ).map((f) => {
+                    const active = (design.cardFrame ?? 'none') === f.id;
+                    return (
+                      <button
+                        key={f.id}
+                        type="button"
+                        onClick={() => onChangeDesign({ cardFrame: f.id })}
+                        className={`py-1 rounded-lg border text-[10px] font-medium transition cursor-pointer ${
+                          active
+                            ? 'bg-violet-600 text-white border-violet-600'
+                            : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -377,6 +420,8 @@ export const CardTemplatesPanel: React.FC<CardTemplatesPanelProps> = ({
                   >
                     {preset.occasion === 'Briefkopf'
                       ? '✉️'
+                      : preset.occasion === 'Planer & Kalender'
+                      ? '📅'
                       : preset.occasion === 'Menü & Event'
                       ? '🍽️'
                       : preset.pages[1]?.motifs[0]?.symbol &&

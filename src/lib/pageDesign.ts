@@ -28,7 +28,13 @@ export type PaperPattern =
   | 'dotted';
 
 export type PaperTexture = 'none' | 'kraft' | 'linen' | 'chalkboard' | 'watercolor';
-export type BackdropStyle = 'none' | 'arch' | 'split-left' | 'split-top' | 'waves';
+export type BackdropStyle =
+  | 'none'
+  | 'arch'
+  | 'split-left'
+  | 'split-top'
+  | 'waves'
+  | 'diagonal-left';
 
 export interface PageDesign {
   start: string;
@@ -656,6 +662,28 @@ function drawBackdropShape(
     ctx.bezierCurveTo(w * 0.68, h * 0.94, w * 0.32, h * 0.81, 0, h * 0.9);
     ctx.closePath();
     ctx.fill();
+  } else if (style === 'diagonal-left') {
+    // Zwei überlappende schräge Flächen am linken Rand (wie moderner Corporate-Briefkopf)
+    ctx.save();
+    ctx.globalAlpha = 0.78;
+    ctx.beginPath();
+    ctx.moveTo(0, h * 0.36);
+    ctx.lineTo(w * 0.44, h);
+    ctx.lineTo(0, h);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.globalAlpha = 0.95;
+    ctx.shadowColor = 'rgba(15, 23, 42, 0.14)';
+    ctx.shadowBlur = Math.min(w, h) * 0.03;
+    ctx.shadowOffsetX = Math.min(w, h) * 0.01;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(w * 0.42, 0);
+    ctx.lineTo(0, h * 0.56);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
   }
   ctx.restore();
 }

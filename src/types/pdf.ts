@@ -99,11 +99,30 @@ export interface ShapePoint {
   y: number;
 }
 
+export type ShapeType =
+  | 'check'
+  | 'cross'
+  | 'rect'
+  | 'circle'
+  | 'arrow'
+  | 'triangle'
+  | 'pill'
+  | 'pill-right'
+  | 'pill-left'
+  | 'arch'
+  | 'callout'
+  | 'parallelogram'
+  | 'diamond'
+  | 'hexagon'
+  | 'star'
+  | 'badge'
+  | 'heart';
+
 export interface ShapeAnnotation {
   id: string;
   type: 'shape';
   pageNumber: number; // 1-indexed
-  shapeType: 'check' | 'cross' | 'rect' | 'circle' | 'arrow' | 'triangle';
+  shapeType: ShapeType;
   x: number; // normalized 0..1
   y: number; // normalized 0..1
   width: number; // normalized 0..1
@@ -114,7 +133,7 @@ export interface ShapeAnnotation {
   fillColor?: string;
   /** Eckenradius für Rechteck (in px bei scale=1, 0..100) */
   borderRadius?: number;
-  /** Art der Füllung für Rechteck, Kreis & Dreieck */
+  /** Art der Füllung für Formen */
   fillType?: 'solid' | 'gradient';
   /** Zweite Farbe für Farbverlauf */
   fillColorEnd?: string;
@@ -122,8 +141,10 @@ export interface ShapeAnnotation {
   fillGradientAngle?: number;
   /** Deckkraft der Füllung in Prozent (0..100) */
   fillOpacity?: number;
-  /** Drehung in Grad (-180..180), v. a. für Pfeile */
+  /** Drehung in Grad (-180..180) */
   rotation?: number;
+  /** Optionaler Offset-/Schlagschatten (z. B. Infografik-Karten) */
+  hasShadow?: boolean;
   /** Pfeilrichtung: 'end' (→), 'start' (←), 'both' (↔) */
   arrowDirection?: 'end' | 'start' | 'both';
   /** Verformbare Kontrollpunkte für Pfeile (relativ zur Box 0..1) */

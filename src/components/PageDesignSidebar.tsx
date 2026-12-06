@@ -26,7 +26,7 @@ import {
 } from '../lib/pageDesign';
 import type { CardFrameStyle } from '../lib/cardTemplates';
 
-export type DesignSidebarTab = 'color' | 'motifs' | 'templates';
+export type DesignSidebarTab = 'color' | 'motifs' | 'templates' | 'layers';
 
 const motifNames = new Map(Object.values(occasions).flat());
 
@@ -65,6 +65,7 @@ const BACKDROP_STYLES: { id: BackdropStyle; label: string }[] = [
   { id: 'split-left', label: 'Spalte links' },
   { id: 'split-top', label: 'Kopfbogen' },
   { id: 'waves', label: 'Wellen' },
+  { id: 'diagonal-left', label: 'Diagonal' },
 ];
 
 const PAGE_FRAMES: { id: CardFrameStyle; label: string }[] = [
@@ -73,6 +74,9 @@ const PAGE_FRAMES: { id: CardFrameStyle; label: string }[] = [
   { id: 'double', label: 'Doppel' },
   { id: 'art-deco', label: 'Art-Déco' },
   { id: 'corner-stars', label: 'Eck-Sterne' },
+  { id: 'crossed', label: 'Gekreuzt' },
+  { id: 'gala', label: 'Gala' },
+  { id: 'color-ribbon', label: 'Farbband' },
   { id: 'rounded', label: 'Rund' },
 ];
 
@@ -115,6 +119,8 @@ export interface PageDesignSidebarProps {
   onResetPage: () => void;
   onClose: () => void;
   templatesContent?: React.ReactNode;
+  layersContent?: React.ReactNode;
+  layersCount?: number;
 }
 
 export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
@@ -132,6 +138,8 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
   onResetPage,
   onClose,
   templatesContent,
+  layersContent,
+  layersCount = 0,
 }) => {
   const [occasion, setOccasion] = useState('Botanik & Line-Art');
   const [appliedAllFeedback, setAppliedAllFeedback] = useState(false);
@@ -242,12 +250,13 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
       </div>
 
       {/* Tabs */}
-      <div className="grid grid-cols-3 gap-1 p-2 border-b border-slate-200/80 bg-slate-50/80">
+      <div className="grid grid-cols-4 gap-1 p-2 border-b border-slate-200/80 bg-slate-50/80">
         {(
           [
             { id: 'color', label: 'Farbe', icon: Palette },
             { id: 'motifs', label: 'Motive', icon: Sparkles, count: design.motifs.length },
             { id: 'templates', label: 'Vorlagen', icon: LayoutTemplate },
+            { id: 'layers', label: 'Ebenen', icon: Layers, count: layersCount },
           ] as const
         ).map((tab) => {
           const Icon = tab.icon;
@@ -264,19 +273,21 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
                   onToggleMotifEditOnPage(false);
                 }
               }}
-              className={`flex items-center justify-center gap-1 py-1.5 px-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 px-1 rounded-xl text-[11px] font-semibold transition cursor-pointer relative ${
                 active
                   ? 'bg-white text-violet-700 shadow-xs border border-violet-200/80'
                   : 'text-slate-600 hover:text-slate-900 hover:bg-white/60 border border-transparent'
               }`}
             >
-              <Icon size={13} className="shrink-0" />
-              <span>{tab.label}</span>
-              {'count' in tab && tab.count > 0 && (
-                <span className="text-[10px] font-bold px-1.5 rounded-full bg-violet-100 text-violet-700">
-                  {tab.count}
-                </span>
-              )}
+              <div className="flex items-center gap-1">
+                <Icon size={13} className="shrink-0" />
+                {'count' in tab && tab.count > 0 && (
+                  <span className="text-[9px] font-bold px-1 rounded-full bg-violet-100 text-violet-700">
+                    {tab.count}
+                  </span>
+                )}
+              </div>
+              <span className="truncate">{tab.label}</span>
             </button>
           );
         })}
@@ -820,6 +831,16 @@ export const PageDesignSidebar: React.FC<PageDesignSidebarProps> = ({
             {templatesContent ?? (
               <p className="text-slate-500 text-xs">
                 Vorlagen werden geladen…
+              </p>
+            )}
+          </div>
+        )}
+
+        {activeTab === 'layers' && (
+          <div className="space-y-4">
+            {layersContent ?? (
+              <p className="text-slate-500 text-xs">
+                Keine Elemente vorhanden.
               </p>
             )}
           </div>

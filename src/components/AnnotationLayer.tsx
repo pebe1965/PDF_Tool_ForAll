@@ -9,6 +9,8 @@ import {
   getArrowPoints,
   buildArrowSvgPaths,
   buildSmoothStrokeSvgPath,
+  buildExtendedShapeSvgPath,
+  isExtendedDesignShape,
 } from '../lib/shapeEngine';
 import React, { useRef, useState, useEffect } from 'react';
 import {
@@ -2326,6 +2328,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                     border: strokeW > 0 ? `${scaledStroke}px solid ${strokeC}` : 'none',
                     boxSizing: 'border-box',
                     borderRadius: `${scaledRadius}px`,
+                    boxShadow: sh.hasShadow ? `${4 * (scale || 1)}px ${5 * (scale || 1)}px 0 ${strokeW > 0 ? strokeC : 'rgba(15,23,42,0.22)'}` : undefined,
                   }}
                 />
               ) : sh.shapeType === 'circle' ? (
@@ -2335,12 +2338,16 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                     background: fillCss,
                     border: strokeW > 0 ? `${scaledStroke}px solid ${strokeC}` : 'none',
                     boxSizing: 'border-box',
+                    boxShadow: sh.hasShadow ? `${4 * (scale || 1)}px ${5 * (scale || 1)}px 0 ${strokeW > 0 ? strokeC : 'rgba(15,23,42,0.22)'}` : undefined,
                   }}
                 />
               ) : sh.shapeType === 'triangle' ? (
                 <svg
                   viewBox={`0 0 ${Math.max(1, widthPx)} ${Math.max(1, heightPx)}`}
                   className="w-full h-full overflow-visible pointer-events-none"
+                  style={{
+                    filter: sh.hasShadow ? `drop-shadow(${4 * (scale || 1)}px ${5 * (scale || 1)}px 0 ${strokeW > 0 ? strokeC : 'rgba(15,23,42,0.22)'})` : undefined,
+                  }}
                 >
                   {sh.isFilled && sh.fillType === 'gradient' && (
                     <defs>
@@ -2359,6 +2366,45 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                       sh.isFilled
                         ? sh.fillType === 'gradient'
                           ? `url(#tri-grad-${sh.id})`
+                          : sh.fillColor || sh.color || '#0071E3'
+                        : 'none'
+                    }
+                    fillOpacity={(sh.fillOpacity ?? 100) / 100}
+                    stroke={strokeW > 0 ? strokeC : 'none'}
+                    strokeWidth={scaledStroke}
+                    strokeLinejoin="round"
+                  />
+                </svg>
+              ) : isExtendedDesignShape(sh.shapeType) ? (
+                <svg
+                  viewBox={`0 0 ${Math.max(1, widthPx)} ${Math.max(1, heightPx)}`}
+                  className="w-full h-full overflow-visible pointer-events-none"
+                  style={{
+                    filter: sh.hasShadow ? `drop-shadow(${4 * (scale || 1)}px ${5 * (scale || 1)}px 0 ${strokeW > 0 ? strokeC : 'rgba(15,23,42,0.22)'})` : undefined,
+                  }}
+                >
+                  {sh.isFilled && sh.fillType === 'gradient' && (
+                    <defs>
+                      <linearGradient
+                        id={`ext-grad-${sh.id}`}
+                        gradientTransform={`rotate(${(sh.fillGradientAngle ?? 135) - 90} 0.5 0.5)`}
+                      >
+                        <stop offset="0%" stopColor={sh.fillColor || sh.color || '#0071E3'} />
+                        <stop offset="100%" stopColor={sh.fillColorEnd || '#FFFFFF'} />
+                      </linearGradient>
+                    </defs>
+                  )}
+                  <path
+                    d={buildExtendedShapeSvgPath(
+                      sh.shapeType,
+                      Math.max(1, widthPx),
+                      Math.max(1, heightPx),
+                      scaledStroke / 2 + 1
+                    )}
+                    fill={
+                      sh.isFilled
+                        ? sh.fillType === 'gradient'
+                          ? `url(#ext-grad-${sh.id})`
                           : sh.fillColor || sh.color || '#0071E3'
                         : 'none'
                     }

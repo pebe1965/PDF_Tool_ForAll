@@ -16,7 +16,11 @@ export type CardLayoutId =
   | 'grid-10x-business'
   | 'grid-8x-tags'
   | 'letter-din5008-b'
-  | 'letter-din5008-a';
+  | 'letter-din5008-a'
+  | 'planner-meal-week'
+  | 'planner-week-landscape'
+  | 'planner-month'
+  | 'planner-year';
 
 export type CardGuidesPrintMode = 'screen-only' | 'edge-marks' | 'full-lines';
 export type CardFrameStyle =
@@ -26,7 +30,10 @@ export type CardFrameStyle =
   | 'rounded'
   | 'dashed'
   | 'art-deco'
-  | 'corner-stars';
+  | 'corner-stars'
+  | 'crossed'
+  | 'gala'
+  | 'color-ribbon';
 
 export interface CardZone {
   x: number; // normalized 0..1
@@ -48,7 +55,7 @@ export interface GuideLine {
 
 export interface CardLayoutDefinition {
   id: CardLayoutId;
-  category: 'fold' | 'grid' | 'letter';
+  category: 'fold' | 'grid' | 'letter' | 'planner';
   name: string;
   shortDesc: string;
   orientation: 'portrait' | 'landscape';
@@ -332,6 +339,52 @@ export const CARD_LAYOUTS: CardLayoutDefinition[] = [
     ],
     zones: [{ x: 0, y: 0, w: 1, h: 1 }],
   },
+
+  // --- Gruppe D: Wochen-, Monats- & Jahresplaner ---
+  {
+    id: 'planner-meal-week',
+    category: 'planner',
+    name: 'Wochenplan / Meal Plan',
+    shortDesc: 'A4 hoch · Mo–So × 4 Spalten (Essen, Aufgaben, Plan)',
+    orientation: 'portrait',
+    recommendedPages: 1,
+    defaultGuidesPrint: 'full-lines',
+    lines: [],
+    zones: [{ x: 0, y: 0, w: 1, h: 1 }],
+  },
+  {
+    id: 'planner-week-landscape',
+    category: 'planner',
+    name: 'Wochenplaner (quer)',
+    shortDesc: 'A4 quer · 7 Tages-Spalten Mo–So + Notizen',
+    orientation: 'landscape',
+    recommendedPages: 1,
+    defaultGuidesPrint: 'full-lines',
+    lines: [],
+    zones: [{ x: 0, y: 0, w: 1, h: 1 }],
+  },
+  {
+    id: 'planner-month',
+    category: 'planner',
+    name: 'Monatsplaner / Kalender',
+    shortDesc: 'A4 quer · Mo–So × 5 Wochen + Notizspalte',
+    orientation: 'landscape',
+    recommendedPages: 1,
+    defaultGuidesPrint: 'full-lines',
+    lines: [],
+    zones: [{ x: 0, y: 0, w: 1, h: 1 }],
+  },
+  {
+    id: 'planner-year',
+    category: 'planner',
+    name: 'Jahresübersicht (12 Monate)',
+    shortDesc: 'A4 quer · Jan–Dez im 4×3-Raster',
+    orientation: 'landscape',
+    recommendedPages: 1,
+    defaultGuidesPrint: 'full-lines',
+    lines: [],
+    zones: [{ x: 0, y: 0, w: 1, h: 1 }],
+  },
 ];
 
 export const CARD_LAYOUT_MAP = new Map<CardLayoutId, CardLayoutDefinition>(
@@ -410,6 +463,65 @@ export function drawDecorativeFrame(
     drawFourPointStar(rx + rw, ry, starR);
     drawFourPointStar(rx, ry + rh, starR);
     drawFourPointStar(rx + rw, ry + rh, starR);
+  } else if (style === 'crossed') {
+    // Gekreuzter Doppelrahmen (gerader + leicht gekippter 2. Rahmen wie Private Catering)
+    ctx.lineWidth = Math.max(1.5, 2.2 * scaleUnit);
+    ctx.strokeRect(rx, ry, rw, rh);
+    ctx.save();
+    ctx.translate(rx + rw / 2, ry + rh / 2);
+    ctx.rotate((2.4 * Math.PI) / 180);
+    ctx.lineWidth = Math.max(1.3, 1.9 * scaleUnit);
+    ctx.strokeRect(-rw / 2, -rh / 2, rw, rh);
+    ctx.restore();
+  } else if (style === 'gala') {
+    // Gala-Schnörkel-Rahmen (schlanke Seitenlinien + geschwungene Ornament-Bögen oben & unten)
+    const archH = Math.min(26 * scaleUnit, rh * 0.08);
+    ctx.lineWidth = Math.max(1, 1.4 * scaleUnit);
+    ctx.beginPath();
+    // Seitenlinien
+    ctx.moveTo(rx, ry + archH);
+    ctx.lineTo(rx, ry + rh - archH);
+    ctx.moveTo(rx + rw, ry + archH);
+    ctx.lineTo(rx + rw, ry + rh - archH);
+    // Oberer Schnörkel-Bogen
+    ctx.moveTo(rx, ry + archH);
+    ctx.bezierCurveTo(rx + rw * 0.16, ry - archH * 0.3, rx + rw * 0.34, ry + archH * 1.1, rx + rw * 0.5, ry + archH * 0.25);
+    ctx.bezierCurveTo(rx + rw * 0.66, ry + archH * 1.1, rx + rw * 0.84, ry - archH * 0.3, rx + rw, ry + archH);
+    // Unterer Schnörkel-Bogen
+    const by = ry + rh;
+    ctx.moveTo(rx, by - archH);
+    ctx.bezierCurveTo(rx + rw * 0.16, by + archH * 0.3, rx + rw * 0.34, by - archH * 1.1, rx + rw * 0.5, by - archH * 0.25);
+    ctx.bezierCurveTo(rx + rw * 0.66, by - archH * 1.1, rx + rw * 0.84, by + archH * 0.3, rx + rw, by - archH);
+    ctx.stroke();
+    // Kleine Zier-Kreise in den Ecken
+    const rDot = Math.max(2.5, 4 * scaleUnit);
+    for (const [cx, cy] of [
+      [rx, ry + archH],
+      [rx + rw, ry + archH],
+      [rx, by - archH],
+      [rx + rw, by - archH],
+    ]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, rDot, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+  } else if (style === 'color-ribbon') {
+    // Moderner Farbband-Rahmen mit bunten Segmenten
+    const bandW = Math.max(5, 8 * scaleUnit);
+    const colors = ['#15803D', '#EAB308', '#F97316', '#DC2626', '#7E22CE', '#2563EB'];
+    const segs: [number, number, number, number, string][] = [
+      [rx, ry, rw * 0.5, bandW, colors[0]],
+      [rx + rw * 0.5, ry, rw * 0.5, bandW, colors[1]],
+      [rx + rw - bandW, ry, bandW, rh * 0.5, colors[2]],
+      [rx + rw - bandW, ry + rh * 0.5, bandW, rh * 0.5, colors[3]],
+      [rx, ry + rh - bandW, rw, bandW, colors[4]],
+      [rx, ry, bandW, rh * 0.5, colors[5]],
+      [rx, ry + rh * 0.5, bandW, rh * 0.5, colors[4]],
+    ];
+    for (const [sx, sy, sw, sh, col] of segs) {
+      ctx.fillStyle = col;
+      ctx.fillRect(sx, sy, sw, sh);
+    }
   } else {
     ctx.strokeRect(rx, ry, rw, rh);
     if (style === 'double') {
@@ -688,6 +800,208 @@ function drawDin5008Overlay(
 }
 
 /**
+ * Zeichnet druckfertige Wochen-, Monats- und Jahresplaner-Tabellen.
+ */
+function drawPlannerOverlay(
+  ctx: CanvasRenderingContext2D,
+  layoutId: 'planner-meal-week' | 'planner-week-landscape' | 'planner-month' | 'planner-year',
+  design: PageDesign,
+  w: number,
+  h: number
+) {
+  const accent = design.cardFrameColor || '#E5D0D2';
+  const scaleUnit = Math.min(w, h) / 600;
+  const lineCol = 'rgba(100, 116, 139, 0.42)';
+  const textCol = '#334155';
+
+  ctx.save();
+
+  if (layoutId === 'planner-meal-week') {
+    // Wie das Meal-Plan-Beispiel: Mo–So Zeilen × 4 Spalten
+    const leftLabelW = w * 0.085;
+    const marginX = w * 0.06;
+    const topY = h * 0.145;
+    const headerH = h * 0.042;
+    const gridX = marginX + leftLabelW + w * 0.012;
+    const gridW = w - gridX - marginX;
+    const gridY = topY + headerH + h * 0.01;
+    const gridH = h - gridY - h * 0.06;
+    const cols = ['Frühstück', 'Mittagessen', 'Abendessen', 'Snacks'];
+    const days = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+    const colW = gridW / cols.length;
+    const rowH = gridH / days.length;
+
+    // Spaltenköpfe
+    ctx.font = `600 ${Math.max(9, Math.round(10.5 * scaleUnit))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    cols.forEach((c, idx) => {
+      const cx = gridX + idx * colW;
+      ctx.fillStyle = accent;
+      ctx.fillRect(cx + 1, topY, colW - 2, headerH);
+      ctx.fillStyle = textCol;
+      ctx.fillText(c, cx + colW / 2, topY + headerH / 2);
+    });
+
+    // Zeilenköpfe (Wochentage vertikal gedreht wie im Beispiel!)
+    days.forEach((d, idx) => {
+      const ry = gridY + idx * rowH;
+      ctx.fillStyle = accent;
+      ctx.fillRect(marginX, ry + 1, leftLabelW, rowH - 2);
+      ctx.save();
+      ctx.translate(marginX + leftLabelW / 2, ry + rowH / 2);
+      ctx.rotate(-Math.PI / 2);
+      ctx.fillStyle = textCol;
+      ctx.font = `600 ${Math.max(8.5, Math.round(9.5 * scaleUnit))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+      ctx.fillText(d, 0, 0);
+      ctx.restore();
+    });
+
+    // Zellen-Raster
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = Math.max(0.8, 1 * scaleUnit);
+    ctx.strokeRect(gridX, gridY, gridW, gridH);
+    ctx.beginPath();
+    for (let c = 1; c < cols.length; c++) {
+      const x = gridX + c * colW;
+      ctx.moveTo(x, gridY);
+      ctx.lineTo(x, gridY + gridH);
+    }
+    for (let r = 1; r < days.length; r++) {
+      const y = gridY + r * rowH;
+      ctx.moveTo(gridX, y);
+      ctx.lineTo(gridX + gridW, y);
+    }
+    ctx.stroke();
+  } else if (layoutId === 'planner-week-landscape') {
+    // A4 quer: 7 Tages-Spalten Mo–So + Notizen-Zeile unten
+    const marginX = w * 0.045;
+    const topY = h * 0.16;
+    const headerH = h * 0.055;
+    const gridW = w - marginX * 2;
+    const notesH = h * 0.16;
+    const gap = h * 0.025;
+    const gridH = h - topY - headerH - notesH - gap - h * 0.055;
+    const days = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
+    const colW = gridW / 7;
+
+    ctx.font = `700 ${Math.max(9, Math.round(10.5 * scaleUnit))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    days.forEach((d, idx) => {
+      const cx = marginX + idx * colW;
+      ctx.fillStyle = accent;
+      ctx.fillRect(cx + 1, topY, colW - 2, headerH);
+      ctx.fillStyle = textCol;
+      ctx.fillText(d, cx + colW / 2, topY + headerH / 2);
+    });
+
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = Math.max(0.8, 1 * scaleUnit);
+    ctx.strokeRect(marginX, topY + headerH, gridW, gridH);
+    ctx.beginPath();
+    for (let c = 1; c < 7; c++) {
+      const x = marginX + c * colW;
+      ctx.moveTo(x, topY + headerH);
+      ctx.lineTo(x, topY + headerH + gridH);
+    }
+    ctx.stroke();
+
+    // Notizen-Box unten
+    const notesY = topY + headerH + gridH + gap;
+    ctx.fillStyle = accent;
+    ctx.fillRect(marginX, notesY, gridW, h * 0.042);
+    ctx.fillStyle = textCol;
+    ctx.textAlign = 'left';
+    ctx.fillText('Notizen & Wochenziele', marginX + 10 * scaleUnit, notesY + h * 0.021);
+    ctx.strokeRect(marginX, notesY + h * 0.042, gridW, notesH - h * 0.042);
+  } else if (layoutId === 'planner-month') {
+    // A4 quer: 7 Spalten Mo–So × 5 Wochen + Notizspalte rechts
+    const marginX = w * 0.04;
+    const topY = h * 0.16;
+    const headerH = h * 0.05;
+    const notesW = w * 0.18;
+    const gap = w * 0.02;
+    const calW = w - marginX * 2 - notesW - gap;
+    const calH = h - topY - headerH - h * 0.055;
+    const days = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+    const colW = calW / 7;
+    const rowH = calH / 5;
+
+    ctx.font = `700 ${Math.max(9, Math.round(10.5 * scaleUnit))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    days.forEach((d, idx) => {
+      const cx = marginX + idx * colW;
+      ctx.fillStyle = accent;
+      ctx.fillRect(cx + 1, topY, colW - 2, headerH);
+      ctx.fillStyle = textCol;
+      ctx.fillText(d, cx + colW / 2, topY + headerH / 2);
+    });
+
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = Math.max(0.8, 1 * scaleUnit);
+    ctx.strokeRect(marginX, topY + headerH, calW, calH);
+    ctx.beginPath();
+    for (let c = 1; c < 7; c++) {
+      const x = marginX + c * colW;
+      ctx.moveTo(x, topY + headerH);
+      ctx.lineTo(x, topY + headerH + calH);
+    }
+    for (let r = 1; r < 5; r++) {
+      const y = topY + headerH + r * rowH;
+      ctx.moveTo(marginX, y);
+      ctx.lineTo(marginX + calW, y);
+    }
+    ctx.stroke();
+
+    // Notizspalte rechts
+    const nx = marginX + calW + gap;
+    ctx.fillStyle = accent;
+    ctx.fillRect(nx, topY, notesW, headerH);
+    ctx.fillStyle = textCol;
+    ctx.fillText('Notizen', nx + notesW / 2, topY + headerH / 2);
+    ctx.strokeRect(nx, topY + headerH, notesW, calH);
+  } else if (layoutId === 'planner-year') {
+    // A4 quer: 12 Monate im 4×3-Raster
+    const marginX = w * 0.04;
+    const topY = h * 0.15;
+    const gapX = w * 0.018;
+    const gapY = h * 0.025;
+    const cols = 4;
+    const rows = 3;
+    const boxW = (w - marginX * 2 - gapX * (cols - 1)) / cols;
+    const boxH = (h - topY - h * 0.055 - gapY * (rows - 1)) / rows;
+    const headerH = boxH * 0.2;
+    const months = [
+      'Januar', 'Februar', 'März', 'April',
+      'Mai', 'Juni', 'Juli', 'August',
+      'September', 'Oktober', 'November', 'Dezember',
+    ];
+
+    ctx.font = `700 ${Math.max(9, Math.round(10 * scaleUnit))}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = lineCol;
+    ctx.lineWidth = Math.max(0.8, 0.95 * scaleUnit);
+
+    months.forEach((m, idx) => {
+      const c = idx % cols;
+      const r = Math.floor(idx / cols);
+      const bx = marginX + c * (boxW + gapX);
+      const by = topY + r * (boxH + gapY);
+      ctx.fillStyle = accent;
+      ctx.fillRect(bx, by, boxW, headerH);
+      ctx.fillStyle = textCol;
+      ctx.fillText(m, bx + boxW / 2, by + headerH / 2);
+      ctx.strokeRect(bx, by, boxW, boxH);
+    });
+  }
+
+  ctx.restore();
+}
+
+/**
  * Zeichnet Falt-/Schneidelinien, Rahmen pro Karte und (nur am Bildschirm) dezente Zonen-Hinweise.
  */
 export function drawCardLayoutOverlay(
@@ -701,6 +1015,16 @@ export function drawCardLayoutOverlay(
   if (!layoutId || layoutId === 'none') return;
   const layout = CARD_LAYOUT_MAP.get(layoutId);
   if (!layout) return;
+
+  if (
+    layoutId === 'planner-meal-week' ||
+    layoutId === 'planner-week-landscape' ||
+    layoutId === 'planner-month' ||
+    layoutId === 'planner-year'
+  ) {
+    drawPlannerOverlay(ctx, layoutId, design, w, h);
+    return;
+  }
 
   if (layoutId === 'letter-din5008-b' || layoutId === 'letter-din5008-a') {
     drawDin5008Overlay(
@@ -2116,6 +2440,319 @@ export const DESIGN_TEMPLATE_PRESETS: DesignTemplatePreset[] = [
         fontFamily: 'Montserrat',
         textAlign: 'center',
         lineHeight: 1.75,
+      },
+    ],
+  },
+  {
+    id: 'menu-catering-crossed',
+    name: 'Gala- & Catering-Menü',
+    occasion: 'Menü & Event',
+    subtitle: 'Tiefes Petrol mit gekreuztem Goldrahmen',
+    previewGradient: 'linear-gradient(135deg, #0b3c49, #135465)',
+    badge: 'Gekreuzt',
+    orientation: 'portrait',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#0B3C49',
+        end: '#124E5E',
+        gradient: true,
+        opacity: 100,
+        intensity: 85,
+        cardFrame: 'crossed',
+        cardFrameColor: '#E5BD73',
+        motifs: [
+          { symbol: 'line-divider-diamond', x: 0.5, y: 0.24, size: 0.3, color: '#E5BD73' },
+          { symbol: 'line-vine', x: 0.86, y: 0.18, size: 0.22, color: '#E5F2F0', opacity: 50 },
+          { symbol: 'line-vine', x: 0.14, y: 0.82, size: 0.22, color: '#E5F2F0', opacity: 50, rotation: 180 },
+        ],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 0.14,
+        y: 0.1,
+        width: 0.72,
+        text: 'Private Catering',
+        fontSize: 34,
+        color: '#F0CF85',
+        fontFamily: 'Dancing Script',
+        isBold: true,
+        textAlign: 'center',
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.18,
+        width: 0.64,
+        text: 'MENU',
+        fontSize: 14,
+        color: '#F0CF85',
+        fontFamily: 'Cinzel',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 6,
+      },
+      {
+        pageNumber: 1,
+        x: 0.18,
+        y: 0.3,
+        width: 0.64,
+        text: 'VORSPEISEN\nBruschetta · Ziegenkäse-Tarte · Garnelen-Cocktail\n\nHAUPTGÄNGE\nLachsfilet an Dillsoße · Rinderfilet-Medaillons\n\nDESSERTS\nSchokoladenkuchen · Beeren-Kompott',
+        fontSize: 12,
+        color: '#F1F7F8',
+        fontFamily: 'Playfair Display',
+        textAlign: 'center',
+        lineHeight: 1.65,
+      },
+    ],
+  },
+  {
+    id: 'letterhead-diagonal-modern',
+    name: 'Briefkopf Diagonal (Modern)',
+    occasion: 'Briefkopf',
+    subtitle: 'Moderner Schräg-Akzent links + DIN-5008-Faltmarken',
+    previewGradient: 'linear-gradient(135deg, #d7c3be, #f6f1ef)',
+    badge: 'Modern',
+    orientation: 'portrait',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#F6F1EF',
+        end: '#EFE7E4',
+        gradient: true,
+        opacity: 100,
+        intensity: 80,
+        texture: 'linen',
+        backdropStyle: 'diagonal-left',
+        backdropColor: '#CFB6B0',
+        cardLayout: 'letter-din5008-b',
+        cardGuidesPrint: 'edge-marks',
+        motifs: [],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 118 / 210,
+        y: 13 / 297,
+        width: 72 / 210,
+        text: 'STUDIO MUSTER\nBERATUNG & DESIGN',
+        fontSize: 13,
+        color: '#292524',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'right',
+        letterSpacing: 2,
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 45.8 / 297,
+        width: 80 / 210,
+        text: 'Studio Muster · Musterweg 1 · 12345 Musterstadt',
+        fontSize: 7.5,
+        color: '#57534E',
+        fontFamily: 'Helvetica',
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 25 / 210,
+        y: 63 / 297,
+        width: 80 / 210,
+        text: 'Empfänger Name\nStraße 10\n12345 Stadt',
+        fontSize: 10.5,
+        color: '#1C1917',
+        fontFamily: 'Helvetica',
+        textAlign: 'left',
+      },
+      {
+        pageNumber: 1,
+        x: 115 / 210,
+        y: 274 / 297,
+        width: 75 / 210,
+        text: 'www.beispiel.de\nMusterweg 1 · 12345 Musterstadt',
+        fontSize: 8,
+        color: '#57534E',
+        fontFamily: 'Helvetica',
+        textAlign: 'right',
+      },
+    ],
+  },
+
+  // --- Planer & Kalender ---
+  {
+    id: 'planner-meal-week-preset',
+    name: 'Wochenplan / Meal Plan',
+    occasion: 'Planer & Kalender',
+    subtitle: 'Mo–So × 4 Spalten (Essen, Fitness oder Aufgaben)',
+    previewGradient: 'linear-gradient(135deg, #ffffff, #e5d0d2)',
+    badge: 'Wochenplan',
+    orientation: 'portrait',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#FFFFFF',
+        end: '#FFFFFF',
+        gradient: false,
+        opacity: 100,
+        intensity: 100,
+        cardLayout: 'planner-meal-week',
+        cardGuidesPrint: 'full-lines',
+        cardFrameColor: '#E8D5D7',
+        motifs: [],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 0.15,
+        y: 0.04,
+        width: 0.7,
+        text: 'Wochenplan',
+        fontSize: 34,
+        color: '#334155',
+        fontFamily: 'Dancing Script',
+        isBold: true,
+        textAlign: 'center',
+      },
+    ],
+  },
+  {
+    id: 'planner-week-landscape-preset',
+    name: 'Wochenplaner (quer)',
+    occasion: 'Planer & Kalender',
+    subtitle: '7 Tages-Spalten Mo–So + Notizen & Wochenziele',
+    previewGradient: 'linear-gradient(135deg, #ffffff, #c8d8cc)',
+    badge: 'A4 quer',
+    orientation: 'landscape',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#FFFFFF',
+        end: '#FFFFFF',
+        gradient: false,
+        opacity: 100,
+        intensity: 100,
+        cardLayout: 'planner-week-landscape',
+        cardGuidesPrint: 'full-lines',
+        cardFrameColor: '#CFE0D4',
+        motifs: [],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 0.05,
+        y: 0.05,
+        width: 0.5,
+        text: 'WOCHENPLANER',
+        fontSize: 22,
+        color: '#1E293B',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'left',
+        letterSpacing: 4,
+      },
+      {
+        pageNumber: 1,
+        x: 0.65,
+        y: 0.065,
+        width: 0.3,
+        text: 'KW ____ · Monat __________',
+        fontSize: 11,
+        color: '#64748B',
+        fontFamily: 'Montserrat',
+        textAlign: 'right',
+      },
+    ],
+  },
+  {
+    id: 'planner-month-preset',
+    name: 'Monatsplaner / Kalender',
+    occasion: 'Planer & Kalender',
+    subtitle: 'Mo–So × 5 Wochen + Notizspalte rechts',
+    previewGradient: 'linear-gradient(135deg, #ffffff, #cbddf0)',
+    badge: 'Monatsplan',
+    orientation: 'landscape',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#FFFFFF',
+        end: '#FFFFFF',
+        gradient: false,
+        opacity: 100,
+        intensity: 100,
+        cardLayout: 'planner-month',
+        cardGuidesPrint: 'full-lines',
+        cardFrameColor: '#D4E4F7',
+        motifs: [],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 0.04,
+        y: 0.05,
+        width: 0.55,
+        text: 'MONATSPLANER',
+        fontSize: 22,
+        color: '#1E3A5F',
+        fontFamily: 'Montserrat',
+        isBold: true,
+        textAlign: 'left',
+        letterSpacing: 4,
+      },
+      {
+        pageNumber: 1,
+        x: 0.64,
+        y: 0.065,
+        width: 0.32,
+        text: 'Monat: ______________  2027',
+        fontSize: 11.5,
+        color: '#475569',
+        fontFamily: 'Montserrat',
+        textAlign: 'right',
+      },
+    ],
+  },
+  {
+    id: 'planner-year-preset',
+    name: 'Jahresübersicht (12 Monate)',
+    occasion: 'Planer & Kalender',
+    subtitle: 'Alle 12 Monate Jan–Dez im 4×3-Raster auf A4 quer',
+    previewGradient: 'linear-gradient(135deg, #ffffff, #e8dfc8)',
+    badge: 'Jahresplan',
+    orientation: 'landscape',
+    pageCount: 1,
+    pages: {
+      1: makeDesign({
+        start: '#FFFFFF',
+        end: '#FFFFFF',
+        gradient: false,
+        opacity: 100,
+        intensity: 100,
+        cardLayout: 'planner-year',
+        cardGuidesPrint: 'full-lines',
+        cardFrameColor: '#ECE3CE',
+        motifs: [],
+      }),
+    },
+    texts: [
+      {
+        pageNumber: 1,
+        x: 0.04,
+        y: 0.045,
+        width: 0.92,
+        text: 'JAHRESÜBERSICHT 2027',
+        fontSize: 22,
+        color: '#334155',
+        fontFamily: 'Cinzel',
+        isBold: true,
+        textAlign: 'center',
+        letterSpacing: 5,
       },
     ],
   },

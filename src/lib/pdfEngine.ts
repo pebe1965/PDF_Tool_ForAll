@@ -40,6 +40,8 @@ import {
   getArrowPoints,
   drawArrowOnCanvas,
   drawSmoothStrokeOnCanvas,
+  buildExtendedShapeSvgPath,
+  isExtendedDesignShape,
 } from './shapeEngine';
 
 // Helper to convert hex color (#0071E3) to pdf-lib rgb(r, g, b)
@@ -238,6 +240,12 @@ async function renderShapeToPngBytes(
   };
 
   const pad = effectiveStroke > 0 ? effectiveStroke / 2 : 0;
+  if (ann.hasShadow) {
+    ctx.shadowColor = effectiveStroke > 0 ? strokeColor : 'rgba(15, 23, 42, 0.25)';
+    ctx.shadowBlur = 0;
+    ctx.shadowOffsetX = 4 * scale;
+    ctx.shadowOffsetY = 5 * scale;
+  }
 
   if (ann.shapeType === 'check') {
     ctx.lineWidth = Math.max(2, (strokeW || 3) * scale * 1.2);
@@ -294,6 +302,15 @@ async function renderShapeToPngBytes(
     }
     if (effectiveStroke > 0) {
       ctx.stroke();
+    }
+  } else if (isExtendedDesignShape(ann.shapeType)) {
+    const path = new Path2D(buildExtendedShapeSvgPath(ann.shapeType, w, h, pad + 1));
+    if (isFilled) {
+      ctx.fillStyle = makeFillStyle();
+      ctx.fill(path);
+    }
+    if (effectiveStroke > 0) {
+      ctx.stroke(path);
     }
   }
 
@@ -801,6 +818,7 @@ export async function applyAnnotationsToPdf(
         const hasFancyRectStyle =
           (ann.borderRadius || 0) > 0 ||
           ann.fillType === 'gradient' ||
+          Boolean(ann.hasShadow) ||
           (ann.fillOpacity !== undefined && ann.fillOpacity < 100);
 
         if (ann.shapeType === 'rect' && !hasFancyRectStyle) {

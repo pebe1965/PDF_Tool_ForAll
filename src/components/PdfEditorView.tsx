@@ -1,5 +1,9 @@
 import { asDesign, drawDesign, type PageBackground, type PageBackgrounds, type PaperPattern } from '../lib/pageDesign';
-import { buildSmoothStrokeSvgPath } from '../lib/shapeEngine';
+import {
+  buildSmoothStrokeSvgPath,
+  buildExtendedShapeSvgPath,
+  EXTENDED_DESIGN_SHAPES,
+} from '../lib/shapeEngine';
 import {
   recognizeDrawnShape,
   isPointNearStroke,
@@ -61,6 +65,7 @@ import {
   Magnet,
   TextCursorInput,
   LayoutTemplate,
+  Layers,
 } from 'lucide-react';
 import { pdfjsLib } from '../lib/pdfWorker';
 import { AnnotationLayer } from './AnnotationLayer';
@@ -72,6 +77,7 @@ import { PageDecorationsModal } from './PageDecorationsModal';
 import { PageDesignSidebar, type DesignSidebarTab } from './PageDesignSidebar';
 import { BackgroundMotifOverlay } from './BackgroundMotifOverlay';
 import { CardTemplatesPanel } from './CardTemplatesPanel';
+import { PageLayersPanel } from './PageLayersPanel';
 import type { DesignTemplatePreset } from '../lib/cardTemplates';
 import { TextArtModal } from './TextArtModal';
 import { SaveDocumentModal } from './SaveDocumentModal';
@@ -188,6 +194,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   const [editingTextArt, setEditingTextArt] = useState<TextArtAnnotation | null>(null);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [isDocSwitcherOpen, setIsDocSwitcherOpen] = useState(false);
+  const [isDesignShapesOpen, setIsDesignShapesOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
   const [activeCategory, setActiveCategory] = useState<ToolbarCategory | null>(null);
@@ -1282,10 +1289,11 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
 
   // Insert quick shape or symbol (Checkmark, Cross, Rect, Circle, Arrow)
   const handleInsertShape = (
-    shapeType: 'check' | 'cross' | 'rect' | 'circle' | 'arrow',
+    shapeType: ShapeAnnotation['shapeType'],
     defaultColor: string,
     options?: {
       isFilled?: boolean;
+      fillColor?: string;
       strokeWidth?: number;
       x?: number;
       y?: number;
@@ -1299,16 +1307,18 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
       type: 'shape',
       pageNumber: currentPage,
       shapeType,
-      x: options?.x ?? (options?.width === 1.0 ? 0 : 0.4),
+      x: options?.x ?? (options?.width === 1.0 ? 0 : 0.34),
       y: options?.y ?? 0.35,
       width: options?.width ?? (isSymbol ? 0.045 : 0.22),
       height: options?.height ?? (isSymbol ? 0.032 : shapeType === 'arrow' ? 0.04 : 0.1),
       color: defaultColor,
       strokeWidth: options?.strokeWidth !== undefined ? options.strokeWidth : (isSymbol ? 3 : shapeType === 'arrow' ? 2.5 : 2),
       isFilled: options?.isFilled ?? false,
+      fillColor: options?.fillColor,
     };
     pushAnnotationsChange((prev) => [...prev, newShape]);
     setSelectedAnnId(newShape.id);
+    setActiveTool('select');
   };
 
   // Insert pre-formatted text block (Checklist, Bullet list, Numbered list, Heading, Date)
@@ -2006,7 +2016,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   // Layer control: Move annotation to front or back
   const handleReorderAnnotation = (
     id: string,
-    action: 'bringToFront' | 'sendToBack'
+    action: 'bringToFront' | 'sendToBack' | 'moveUp' | 'moveDown'
   ) => {
     pushAnnotationsChange((prev) => {
       const current = prev.find((a) => a.id === id);
@@ -2021,8 +2031,14 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
       newPageAnns.splice(pageIdx, 1);
       if (action === 'bringToFront') {
         newPageAnns.push(current);
-      } else {
+      } else if (action === 'sendToBack') {
         newPageAnns.unshift(current);
+      } else if (action === 'moveUp') {
+        const nextIdx = Math.min(newPageAnns.length, pageIdx + 1);
+        newPageAnns.splice(nextIdx, 0, current);
+      } else if (action === 'moveDown') {
+        const nextIdx = Math.max(0, pageIdx - 1);
+        newPageAnns.splice(nextIdx, 0, current);
       }
 
       const otherAnns = prev.filter((a) => a.pageNumber !== pageNum);
@@ -2699,6 +2715,48 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 <Pencil size={13} />
                 <span>Stift-Modus</span>
               </button>
+
+              {(() => {
+                const pageElementCount =
+                  annotations.filter((a) => a.pageNumber === currentPage).length +
+                  currentDesign.motifs.length;
+                const isLayersOpen = isBackgroundModalOpen && designSidebarTab === 'layers';
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (isLayersOpen) {
+                        setIsBackgroundModalOpen(false);
+                        setMotifEditOnPage(false);
+                      } else {
+                        setDesignSidebarTab('layers');
+                        setMotifEditOnPage(false);
+                        setIsBackgroundModalOpen(true);
+                      }
+                    }}
+                    className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                      isLayersOpen
+                        ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700'
+                    }`}
+                    title="Ebenen-Zentrale: Alle Texte, WordArt, Formen, Bilder & Motive auf dieser Seite direkt auswählen und sortieren"
+                  >
+                    <Layers size={13} />
+                    <span>Ebenen</span>
+                    {pageElementCount > 0 && (
+                      <span
+                        className={`text-[10px] font-bold px-1.5 rounded-full ${
+                          isLayersOpen
+                            ? 'bg-white/25 text-white'
+                            : 'bg-violet-100 text-violet-700'
+                        }`}
+                      >
+                        {pageElementCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })()}
             </div>
 
             {/* Right: Uniform Page/Zoom + Document Actions */}
@@ -3005,6 +3063,65 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                       <span className="w-3.5 h-3.5 bg-black rounded-sm border border-gray-400 shrink-0" />
                       <span>Kopfbalken</span>
                     </button>
+
+                    {/* Design-Formen Picker (11 neue frei färbbare Formen) */}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setIsDesignShapesOpen((v) => !v)}
+                        className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                          isDesignShapesOpen
+                            ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
+                            : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-violet-400/60 hover:bg-violet-50 hover:text-violet-700'
+                        }`}
+                        title="Design-Formen (Kapsel, Rundbogen, Hinweis-Box, Stern, Siegel, Herz …) mit vollem Farb- & Verlaufssystem"
+                      >
+                        <Sparkles size={13} className={isDesignShapesOpen ? 'text-white' : 'text-violet-600'} />
+                        <span>Design-Formen</span>
+                        <ChevronDown size={12} />
+                      </button>
+
+                      {isDesignShapesOpen && (
+                        <div className="absolute left-0 top-full mt-2 w-80 p-3 rounded-2xl bg-white border border-slate-200 shadow-2xl z-50">
+                          <div className="flex items-center justify-between mb-2">
+                            <span className="text-xs font-bold text-slate-800">Design-Form einfügen</span>
+                            <span className="text-[10px] text-slate-400">Frei färbbar &amp; Verlauf</span>
+                          </div>
+                          <div className="grid grid-cols-3 gap-1.5">
+                            {EXTENDED_DESIGN_SHAPES.map((shapeDef) => (
+                              <button
+                                key={shapeDef.id}
+                                type="button"
+                                onClick={() => {
+                                  handleInsertShape(shapeDef.id, shapeDef.defaultColor, {
+                                    isFilled: true,
+                                    fillColor: shapeDef.defaultFill,
+                                    strokeWidth: 2,
+                                    width: shapeDef.width,
+                                    height: shapeDef.height,
+                                  });
+                                  setIsDesignShapesOpen(false);
+                                }}
+                                className="flex flex-col items-center gap-1 p-2 rounded-xl border border-slate-200 hover:border-violet-400 hover:bg-violet-50/50 transition cursor-pointer"
+                              >
+                                <svg viewBox="0 0 44 30" className="w-10 h-7">
+                                  <path
+                                    d={buildExtendedShapeSvgPath(shapeDef.id, 44, 30, 2.5)}
+                                    fill={shapeDef.defaultFill}
+                                    stroke={shapeDef.defaultColor}
+                                    strokeWidth="1.8"
+                                    strokeLinejoin="round"
+                                  />
+                                </svg>
+                                <span className="text-[10px] font-medium text-slate-700 text-center leading-tight">
+                                  {shapeDef.label}
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
 
                     <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
 
@@ -3789,6 +3906,47 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                     onRotateCurrentPage={() => handleRotatePage(currentPage)}
                     onStartPresetAsNewDoc={handleStartPresetAsNewDoc}
                     onApplyPresetDesignToPage={handleApplyPresetDesignToPage}
+                  />
+                }
+                layersCount={
+                  annotations.filter((a) => a.pageNumber === currentPage).length +
+                  currentDesign.motifs.length
+                }
+                layersContent={
+                  <PageLayersPanel
+                    currentPage={currentPage}
+                    pageAnnotations={annotations.filter((a) => a.pageNumber === currentPage)}
+                    selectedAnnotationId={selectedAnnId}
+                    motifs={currentDesign.motifs}
+                    selectedMotifIndex={selectedMotifIndex}
+                    backgroundLocked={currentDesign.locked}
+                    onSelectAnnotation={(id) => {
+                      setMotifEditOnPage(false);
+                      setSelectedMotifIndex(-1);
+                      setActiveTool('select');
+                      setSelectedAnnId(id);
+                    }}
+                    onEditTextArt={handleEditTextArt}
+                    onReorderAnnotation={handleReorderAnnotation}
+                    onDuplicateAnnotation={handleDuplicateAnnotation}
+                    onDeleteAnnotation={handleDeleteAnnotation}
+                    onSelectMotif={(idx) => {
+                      setSelectedAnnId(null);
+                      setSelectedMotifIndex(idx);
+                      setMotifEditOnPage(true);
+                    }}
+                    onDeleteMotif={(idx) => {
+                      handleLiveDesignChange({
+                        motifs: currentDesign.motifs.filter((_, i) => i !== idx),
+                      });
+                      setSelectedMotifIndex(-1);
+                    }}
+                    onOpenMotifSettings={(idx) => {
+                      setSelectedAnnId(null);
+                      setSelectedMotifIndex(idx);
+                      setMotifEditOnPage(true);
+                      setDesignSidebarTab('motifs');
+                    }}
                   />
                 }
               />

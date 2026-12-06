@@ -1,4 +1,134 @@
-import type { ShapeAnnotation, ShapePoint } from '../types/pdf';
+import type { ShapeAnnotation, ShapePoint, ShapeType } from '../types/pdf';
+
+export const EXTENDED_DESIGN_SHAPES: {
+  id: ShapeType;
+  label: string;
+  defaultColor: string;
+  defaultFill: string;
+  width: number;
+  height: number;
+}[] = [
+  { id: 'pill', label: 'Kapsel', defaultColor: '#4F46E5', defaultFill: '#E0E7FF', width: 0.34, height: 0.09 },
+  { id: 'pill-right', label: 'Halb-Kapsel rechts', defaultColor: '#0284C7', defaultFill: '#DBEAFE', width: 0.38, height: 0.14 },
+  { id: 'pill-left', label: 'Halb-Kapsel links', defaultColor: '#0284C7', defaultFill: '#DBEAFE', width: 0.38, height: 0.14 },
+  { id: 'arch', label: 'Rundbogen', defaultColor: '#9A4B32', defaultFill: '#FEF3C7', width: 0.28, height: 0.3 },
+  { id: 'callout', label: 'Hinweis-Box', defaultColor: '#7C3AED', defaultFill: '#F3E8FF', width: 0.34, height: 0.16 },
+  { id: 'parallelogram', label: 'Diagonal-Banner', defaultColor: '#B45309', defaultFill: '#FDE68A', width: 0.36, height: 0.11 },
+  { id: 'diamond', label: 'Raute', defaultColor: '#0D9488', defaultFill: '#CCFBF1', width: 0.18, height: 0.14 },
+  { id: 'hexagon', label: 'Sechseck', defaultColor: '#4F46E5', defaultFill: '#E0E7FF', width: 0.18, height: 0.14 },
+  { id: 'star', label: 'Stern', defaultColor: '#D97706', defaultFill: '#FEF08A', width: 0.16, height: 0.13 },
+  { id: 'badge', label: 'Siegel / Badge', defaultColor: '#DB2777', defaultFill: '#FCE7F3', width: 0.17, height: 0.14 },
+  { id: 'heart', label: 'Herz', defaultColor: '#E11D48', defaultFill: '#FFE4E6', width: 0.16, height: 0.13 },
+];
+
+export function isExtendedDesignShape(shapeType: ShapeType): boolean {
+  return EXTENDED_DESIGN_SHAPES.some((s) => s.id === shapeType);
+}
+
+/**
+ * Erzeugt einen präzisen SVG-Path-String (auch direkt nutzbar für Canvas Path2D)
+ * für alle 11 erweiterten Design-Formen.
+ */
+export function buildExtendedShapeSvgPath(
+  shapeType: ShapeType,
+  w: number,
+  h: number,
+  pad: number = 2
+): string {
+  const x = pad;
+  const y = pad;
+  const rw = Math.max(4, w - pad * 2);
+  const rh = Math.max(4, h - pad * 2);
+  const cx = x + rw / 2;
+  const cy = y + rh / 2;
+  const f = (n: number) => n.toFixed(2);
+
+  switch (shapeType) {
+    case 'pill': {
+      const r = Math.min(rw, rh) / 2;
+      return `M ${f(x + r)} ${f(y)} H ${f(x + rw - r)} A ${f(r)} ${f(r)} 0 0 1 ${f(x + rw - r)} ${f(y + rh)} H ${f(x + r)} A ${f(r)} ${f(r)} 0 0 1 ${f(x + r)} ${f(y)} Z`;
+    }
+    case 'pill-right': {
+      const r = Math.min(rw * 0.48, rh / 2);
+      return `M ${f(x)} ${f(y)} H ${f(x + rw - r)} A ${f(r)} ${f(r)} 0 0 1 ${f(x + rw - r)} ${f(y + rh)} H ${f(x)} Z`;
+    }
+    case 'pill-left': {
+      const r = Math.min(rw * 0.48, rh / 2);
+      return `M ${f(x + r)} ${f(y)} H ${f(x + rw)} V ${f(y + rh)} H ${f(x + r)} A ${f(r)} ${f(r)} 0 0 1 ${f(x + r)} ${f(y)} Z`;
+    }
+    case 'arch': {
+      const rx = rw / 2;
+      const ry = Math.min(rh * 0.46, rw / 2);
+      return `M ${f(x)} ${f(y + rh)} V ${f(y + ry)} A ${f(rx)} ${f(ry)} 0 0 1 ${f(x + rw)} ${f(y + ry)} V ${f(y + rh)} Z`;
+    }
+    case 'callout': {
+      const tailH = Math.min(rh * 0.22, 18);
+      const tailW = Math.min(rw * 0.16, 20);
+      const boxH = Math.max(8, rh - tailH);
+      const r = Math.min(10, boxH / 3, rw / 6);
+      return [
+        `M ${f(x + r)} ${f(y)}`,
+        `H ${f(x + rw - r)}`,
+        `Q ${f(x + rw)} ${f(y)} ${f(x + rw)} ${f(y + r)}`,
+        `V ${f(y + boxH - r)}`,
+        `Q ${f(x + rw)} ${f(y + boxH)} ${f(x + rw - r)} ${f(y + boxH)}`,
+        `H ${f(cx + tailW / 2)}`,
+        `L ${f(cx)} ${f(y + rh)}`,
+        `L ${f(cx - tailW / 2)} ${f(y + boxH)}`,
+        `H ${f(x + r)}`,
+        `Q ${f(x)} ${f(y + boxH)} ${f(x)} ${f(y + boxH - r)}`,
+        `V ${f(y + r)}`,
+        `Q ${f(x)} ${f(y)} ${f(x + r)} ${f(y)} Z`,
+      ].join(' ');
+    }
+    case 'parallelogram': {
+      const skew = Math.min(rw * 0.16, rh * 0.55);
+      return `M ${f(x + skew)} ${f(y)} L ${f(x + rw)} ${f(y)} L ${f(x + rw - skew)} ${f(y + rh)} L ${f(x)} ${f(y + rh)} Z`;
+    }
+    case 'diamond': {
+      return `M ${f(cx)} ${f(y)} L ${f(x + rw)} ${f(cy)} L ${f(cx)} ${f(y + rh)} L ${f(x)} ${f(cy)} Z`;
+    }
+    case 'hexagon': {
+      const dx = rw * 0.24;
+      return `M ${f(x + dx)} ${f(y)} L ${f(x + rw - dx)} ${f(y)} L ${f(x + rw)} ${f(cy)} L ${f(x + rw - dx)} ${f(y + rh)} L ${f(x + dx)} ${f(y + rh)} L ${f(x)} ${f(cy)} Z`;
+    }
+    case 'star': {
+      const pts: string[] = [];
+      const rx = rw / 2;
+      const ry = rh / 2;
+      for (let i = 0; i < 10; i++) {
+        const ratio = i % 2 === 0 ? 1 : 0.42;
+        const a = -Math.PI / 2 + (i * Math.PI) / 5;
+        pts.push(`${i === 0 ? 'M' : 'L'} ${f(cx + Math.cos(a) * rx * ratio)} ${f(cy + Math.sin(a) * ry * ratio)}`);
+      }
+      return pts.join(' ') + ' Z';
+    }
+    case 'badge': {
+      const pts: string[] = [];
+      const spikes = 14;
+      const rx = rw / 2;
+      const ry = rh / 2;
+      for (let i = 0; i < spikes * 2; i++) {
+        const ratio = i % 2 === 0 ? 1 : 0.84;
+        const a = -Math.PI / 2 + (i * Math.PI) / spikes;
+        pts.push(`${i === 0 ? 'M' : 'L'} ${f(cx + Math.cos(a) * rx * ratio)} ${f(cy + Math.sin(a) * ry * ratio)}`);
+      }
+      return pts.join(' ') + ' Z';
+    }
+    case 'heart': {
+      const topY = y + rh * 0.28;
+      return [
+        `M ${f(cx)} ${f(y + rh * 0.96)}`,
+        `C ${f(x + rw * 0.08)} ${f(y + rh * 0.66)}, ${f(x)} ${f(y + rh * 0.36)}, ${f(x + rw * 0.04)} ${f(topY)}`,
+        `C ${f(x + rw * 0.08)} ${f(y + rh * 0.04)}, ${f(x + rw * 0.42)} ${f(y + rh * 0.02)}, ${f(cx)} ${f(y + rh * 0.28)}`,
+        `C ${f(x + rw * 0.58)} ${f(y + rh * 0.02)}, ${f(x + rw * 0.92)} ${f(y + rh * 0.04)}, ${f(x + rw * 0.96)} ${f(topY)}`,
+        `C ${f(x + rw)} ${f(y + rh * 0.36)}, ${f(x + rw * 0.92)} ${f(y + rh * 0.66)}, ${f(cx)} ${f(y + rh * 0.96)} Z`,
+      ].join(' ');
+    }
+    default:
+      return `M ${f(x)} ${f(y)} H ${f(x + rw)} V ${f(y + rh)} H ${f(x)} Z`;
+  }
+}
 
 export const STANDARD_SHAPE_COLORS = [
   '#000000',

@@ -44,9 +44,9 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
   onReorder,
 }) => {
   const isBoxShape =
-    shape.shapeType === 'rect' ||
-    shape.shapeType === 'circle' ||
-    shape.shapeType === 'triangle';
+    shape.shapeType !== 'check' &&
+    shape.shapeType !== 'cross' &&
+    shape.shapeType !== 'arrow';
   const isArrow = shape.shapeType === 'arrow';
 
   const [showStyleCard, setShowStyleCard] = useState(false);
@@ -204,6 +204,25 @@ export const ShapeStylePanel: React.FC<ShapeStylePanelProps> = ({
                 {borderRadius}
               </span>
             </label>
+          </>
+        )}
+
+        {/* Shadow toggle for all box/design shapes */}
+        {isBoxShape && (
+          <>
+            <div className="w-[1px] h-4 bg-white/20 mx-0.5" />
+            <button
+              type="button"
+              onClick={() => onUpdate({ ...shape, hasShadow: !shape.hasShadow })}
+              className={`px-2 py-1 rounded-lg text-[11px] font-medium transition cursor-pointer ${
+                shape.hasShadow
+                  ? 'bg-[#0071E3] text-white'
+                  : 'bg-white/10 text-gray-300 hover:bg-white/20 hover:text-white'
+              }`}
+              title="Schatten hinter der Form ein- oder ausschalten"
+            >
+              Schatten
+            </button>
           </>
         )}
 
