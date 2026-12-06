@@ -426,7 +426,7 @@ const TextAnnotationItem: React.FC<{
         left: `${leftPx}px`,
         top: `${topPx}px`,
         width: `${widthPx}px`,
-
+        zIndex: isSelected ? 35 : undefined,
       }}
       onClick={(e) => {
         e.stopPropagation();
@@ -1173,6 +1173,7 @@ const ImageAnnotationItem: React.FC<{
         top: `${topPx}px`,
         width: `${widthPx}px`,
         height: `${heightPx}px`,
+        zIndex: isSelected ? 35 : undefined,
       }}
       onClick={(e) => {
         e.stopPropagation();
@@ -1937,7 +1938,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                   ? 'border border-slate-500 bg-white'
                   : 'border border-dashed border-slate-300 bg-white/60'
               } ${isSelected ? 'ring-2 ring-blue-500' : ''}`}
-              style={{ left: ann.x * pageWidth, top: ann.y * pageHeight, width: ann.width * pageWidth, height: ann.height * pageHeight }}>
+              style={{ left: ann.x * pageWidth, top: ann.y * pageHeight, width: ann.width * pageWidth, height: ann.height * pageHeight, zIndex: isSelected ? 35 : undefined }}>
               <span className="block truncate px-1 text-xs">{ann.name || 'Formularfeld'}</span>
               {isSelected && <>
                 <div className="absolute left-0 bottom-full mb-1.5 flex items-center gap-1.5 rounded-xl bg-[#1D1D1F] text-white px-2 py-1.5 text-xs shadow-xl z-50 whitespace-nowrap"
@@ -2001,6 +2002,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 top: `${topPx}px`,
                 width: `${widthPx}px`,
                 height: `${heightPx}px`,
+                zIndex: isSelected ? 35 : undefined,
               }}
               onClick={(e) => {
                 e.stopPropagation();
@@ -2115,6 +2117,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 top: `${topPx}px`,
                 width: `${widthPx}px`,
                 height: `${heightPx}px`,
+                zIndex: isSelected ? 35 : undefined,
               }}
               onClick={(e) => {
                 e.stopPropagation();
@@ -2310,6 +2313,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 top: `${topPx}px`,
                 width: `${widthPx}px`,
                 height: `${heightPx}px`,
+                zIndex: isSelected ? 35 : undefined,
               }}
               onClick={(e) => {
                 e.stopPropagation();
@@ -2563,6 +2567,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 top: `${topPx}px`,
                 width: `${widthPx}px`,
                 height: `${heightPx}px`,
+                zIndex: isSelected ? 35 : undefined,
               }}
               onClick={(e) => {
                 e.stopPropagation();
