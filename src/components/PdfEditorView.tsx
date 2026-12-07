@@ -79,8 +79,14 @@ import { PageDecorationsModal } from './PageDecorationsModal';
 import { PageDesignSidebar, type DesignSidebarTab } from './PageDesignSidebar';
 import { BackgroundMotifOverlay } from './BackgroundMotifOverlay';
 import { CardTemplatesPanel } from './CardTemplatesPanel';
+import { AiTemplateGeneratorBox } from './AiTemplateGeneratorBox';
 import { PageLayersPanel } from './PageLayersPanel';
 import type { DesignTemplatePreset } from '../lib/cardTemplates';
+import {
+  blueprintToAnnotations,
+  serializePageToBlueprint,
+  type AiTemplateBlueprint,
+} from '../lib/aiTemplateGenerator';
 import { TextArtModal } from './TextArtModal';
 import { SaveDocumentModal } from './SaveDocumentModal';
 import { GeminiAiModal } from './GeminiAiModal';
@@ -1984,6 +1990,57 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
       cardFrameColor: firstPage.cardFrameColor,
       motifs: firstPage.motifs.map((m) => ({ ...m })),
     });
+    setSelectedMotifIndex(-1);
+  };
+
+  const handleCreateNewDocFromAiBlueprint = async (blueprint: AiTemplateBlueprint) => {
+    setLoading(true);
+    try {
+      const blankBytes = await createBlankPdfDocument({
+        landscape: blueprint.orientation === 'landscape',
+        pageCount: 1,
+      });
+      const safeTitle = blueprint.title.replace(/[^\p{L}\p{N}_-]+/gu, '_') || 'KI_Vorlage';
+      const mockFile = new File([blankBytes as any], `${safeTitle}.pdf`, {
+        type: 'application/pdf',
+      });
+      const starterAnnotations = blueprintToAnnotations(blueprint, 1);
+      setFile(mockFile);
+      setDocumentTitle(safeTitle);
+      setPageBackgrounds({
+        1: {
+          ...blueprint.pageDesign,
+          motifs: blueprint.pageDesign.motifs.map((m) => ({ ...m })),
+        },
+      });
+      setAnnotations(starterAnnotations);
+      setUndoStack([]);
+      setRedoStack([]);
+      setSelectedAnnId(null);
+      setSelectedMotifIndex(-1);
+      fitTemplateToViewport(blueprint.orientation === 'landscape');
+      await reloadPdfFromBuffer(blankBytes, 1);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleApplyAiBlueprintToCurrentPage = (blueprint: AiTemplateBlueprint) => {
+    handleLiveDesignChange({
+      ...blueprint.pageDesign,
+      motifs: blueprint.pageDesign.motifs.map((m) => ({ ...m })),
+    });
+    const nextPageAnns = blueprintToAnnotations(blueprint, currentPage);
+    pushAnnotationsChange((prev) => {
+      // Behalte Elemente anderer Seiten sowie eigene Fotos/Signaturen/Formularfelder auf dieser Seite
+      const kept = prev.filter(
+        (a) =>
+          a.pageNumber !== currentPage ||
+          (a.type !== 'shape' && a.type !== 'table' && a.type !== 'text' && a.type !== 'textart')
+      );
+      return [...kept, ...nextPageAnns];
+    });
+    setSelectedAnnId(null);
     setSelectedMotifIndex(-1);
   };
 
@@ -3965,15 +4022,34 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                   setSelectedMotifIndex(-1);
                 }}
                 templatesContent={
-                  <CardTemplatesPanel
-                    currentPage={currentPage}
-                    design={currentDesign}
-                    isCurrentPageLandscape={canvasDimensions.width > canvasDimensions.height}
-                    onChangeDesign={handleLiveDesignChange}
-                    onRotateCurrentPage={() => handleRotatePage(currentPage)}
-                    onStartPresetAsNewDoc={handleStartPresetAsNewDoc}
-                    onApplyPresetDesignToPage={handleApplyPresetDesignToPage}
-                  />
+                  <div className="space-y-4">
+                    <AiTemplateGeneratorBox
+                      isCurrentPageLandscape={canvasDimensions.width > canvasDimensions.height}
+                      hasEditableContentOnPage={
+                        annotations.some((a) => a.pageNumber === currentPage) ||
+                        currentDesign.motifs.length > 0
+                      }
+                      onCreateNewDocFromBlueprint={handleCreateNewDocFromAiBlueprint}
+                      onApplyBlueprintToCurrentPage={handleApplyAiBlueprintToCurrentPage}
+                      getCurrentPageBlueprint={() =>
+                        serializePageToBlueprint(
+                          documentTitle,
+                          canvasDimensions.width > canvasDimensions.height,
+                          currentDesign,
+                          annotations.filter((a) => a.pageNumber === currentPage)
+                        )
+                      }
+                    />
+                    <CardTemplatesPanel
+                      currentPage={currentPage}
+                      design={currentDesign}
+                      isCurrentPageLandscape={canvasDimensions.width > canvasDimensions.height}
+                      onChangeDesign={handleLiveDesignChange}
+                      onRotateCurrentPage={() => handleRotatePage(currentPage)}
+                      onStartPresetAsNewDoc={handleStartPresetAsNewDoc}
+                      onApplyPresetDesignToPage={handleApplyPresetDesignToPage}
+                    />
+                  </div>
                 }
                 layersCount={
                   annotations.filter((a) => a.pageNumber === currentPage).length +

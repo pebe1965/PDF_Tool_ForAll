@@ -97,12 +97,16 @@ export async function callGeminiApi({
   pdfBytes,
   extractedText,
   model = DEFAULT_GEMINI_MODEL,
+  temperature = 0.2,
+  maxOutputTokens = 4096,
 }: {
   prompt: string;
   systemInstruction?: string;
   pdfBytes?: ArrayBuffer;
   extractedText?: string;
   model?: string;
+  temperature?: number;
+  maxOutputTokens?: number;
 }): Promise<string> {
   const verbindung = getKiVerbindung();
 
@@ -159,8 +163,8 @@ export async function callGeminiApi({
       },
     ],
     generationConfig: {
-      temperature: 0.2,
-      maxOutputTokens: 4096,
+      temperature,
+      maxOutputTokens: Math.min(8192, Math.max(256, maxOutputTokens)),
     },
   };
 
