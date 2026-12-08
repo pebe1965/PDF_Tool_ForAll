@@ -20,7 +20,37 @@ export type RenameTokenKind =
   | 'camera'       // iPhone 15 Pro
   | 'original'     // IMG_4821
   | 'counter'      // 001
+  | 'rule_text'    // Wenn-Dann-Regel (z. B. Samsung → Verena)
   | 'text';        // Eigener Text
+
+export type RuleField =
+  | 'camera'
+  | 'city'
+  | 'country'
+  | 'original'
+  | 'date'
+  | 'orientation'
+  | 'extension';
+
+export type RuleOperator =
+  | 'contains'
+  | 'equals'
+  | 'starts_with'
+  | 'not_contains'
+  | 'is_empty'
+  | 'between_dates';
+
+export interface RenameRule {
+  id: string;
+  enabled: boolean;
+  field: RuleField;
+  operator: RuleOperator;
+  matchValue: string;
+  matchValueTo?: string;
+  outputText: string;
+}
+
+export type RuleMatchMode = 'first' | 'all';
 
 export interface RenameToken {
   id: string;
@@ -44,6 +74,9 @@ export interface RenameSchemaConfig {
   replaceSpaces: boolean;
   sortOrder: SortOrder;
   subfolderMode: SubfolderMode;
+  rules: RenameRule[];
+  ruleMatchMode: RuleMatchMode;
+  ruleFallbackText: string;
 }
 
 export interface BatchImageItem {
@@ -84,7 +117,7 @@ export interface TokenDefinition {
   kind: RenameTokenKind;
   label: string;
   example: string;
-  category: 'date' | 'location' | 'meta' | 'custom';
+  category: 'date' | 'location' | 'meta' | 'custom' | 'rule';
 }
 
 export const TOKEN_CATALOG: TokenDefinition[] = [
@@ -101,9 +134,29 @@ export const TOKEN_CATALOG: TokenDefinition[] = [
   { kind: 'country_code', label: 'Ländercode', example: 'DE', category: 'location' },
   { kind: 'camera', label: 'Kamera', example: 'iPhone_15_Pro', category: 'meta' },
   { kind: 'original', label: 'Originalname', example: 'IMG_4821', category: 'meta' },
+  { kind: 'rule_text', label: 'Regel-Text', example: 'Verena', category: 'rule' },
   { kind: 'counter', label: 'Laufnummer', example: '001', category: 'custom' },
   { kind: 'text', label: 'Eigener Text', example: 'Urlaub', category: 'custom' },
 ];
+
+export const RULE_FIELD_LABELS: Record<RuleField, string> = {
+  camera: 'Kamera',
+  city: 'Ort / Stadt',
+  country: 'Land / Code',
+  original: 'Originalname',
+  date: 'Aufnahmedatum',
+  orientation: 'Ausrichtung',
+  extension: 'Dateiendung',
+};
+
+export const RULE_OPERATOR_LABELS: Record<RuleOperator, string> = {
+  contains: 'enthält',
+  equals: 'ist gleich',
+  starts_with: 'beginnt mit',
+  not_contains: 'enthält nicht',
+  is_empty: 'ist leer',
+  between_dates: 'zwischen (Datum)',
+};
 
 export interface SchemaPreset {
   id: string;
@@ -150,6 +203,56 @@ export function createToken(kind: RenameTokenKind, value?: string): RenameToken 
   return { id: `tok_${Date.now().toString(36)}_${tokenSeq}`, kind, value };
 }
 
+let ruleSeq = 1;
+export function createRule(partial?: Partial<RenameRule>): RenameRule {
+  ruleSeq += 1;
+  return {
+    id: `rule_${Date.now().toString(36)}_${ruleSeq}`,
+    enabled: true,
+    field: 'camera',
+    operator: 'contains',
+    matchValue: '',
+    outputText: '',
+    ...partial,
+  };
+}
+
+const SAVED_RULES_KEY = 'pdf_tool_rename_rules_v1';
+
+export function loadSavedRules(): {
+  rules: RenameRule[];
+  ruleMatchMode: RuleMatchMode;
+  ruleFallbackText: string;
+} {
+  try {
+    const raw = localStorage.getItem(SAVED_RULES_KEY);
+    if (!raw) return { rules: [], ruleMatchMode: 'first', ruleFallbackText: '' };
+    const parsed = JSON.parse(raw);
+    return {
+      rules: Array.isArray(parsed?.rules) ? parsed.rules : [],
+      ruleMatchMode: parsed?.ruleMatchMode === 'all' ? 'all' : 'first',
+      ruleFallbackText: typeof parsed?.ruleFallbackText === 'string' ? parsed.ruleFallbackText : '',
+    };
+  } catch {
+    return { rules: [], ruleMatchMode: 'first', ruleFallbackText: '' };
+  }
+}
+
+export function saveRulesToStorage(
+  rules: RenameRule[],
+  ruleMatchMode: RuleMatchMode,
+  ruleFallbackText: string,
+) {
+  try {
+    localStorage.setItem(
+      SAVED_RULES_KEY,
+      JSON.stringify({ rules, ruleMatchMode, ruleFallbackText }),
+    );
+  } catch {
+    // Speicher voll ignorieren
+  }
+}
+
 export const DEFAULT_RENAME_SCHEMA: RenameSchemaConfig = {
   tokens: [
     createToken('date_iso'),
@@ -165,6 +268,9 @@ export const DEFAULT_RENAME_SCHEMA: RenameSchemaConfig = {
   replaceSpaces: true,
   sortOrder: 'date_asc',
   subfolderMode: 'none',
+  rules: [],
+  ruleMatchMode: 'first',
+  ruleFallbackText: '',
 };
 
 function pad2(n: number): string {
@@ -208,6 +314,98 @@ export function sanitizeSegment(
 
 export function effectiveCity(item: BatchImageItem): string {
   return (item.manualLocation || item.geo?.city || '').trim();
+}
+
+export function getImageOrientationLabel(item: BatchImageItem): string {
+  const w = item.meta.width;
+  const h = item.meta.height;
+  if (!w || !h) return '';
+  if (Math.abs(w - h) <= Math.max(w, h) * 0.05) return 'Quadratisch';
+  return w > h ? 'Querformat' : 'Hochformat';
+}
+
+function getRuleFieldValue(item: BatchImageItem, field: RuleField): string {
+  switch (field) {
+    case 'camera':
+      return (item.meta.camera || [item.meta.make, item.meta.model].filter(Boolean).join(' ') || '').trim();
+    case 'city':
+      return effectiveCity(item);
+    case 'country':
+      return [item.geo?.country, item.geo?.countryCode].filter(Boolean).join(' ').trim();
+    case 'original':
+      return splitNameAndExt(item.originalName).stem;
+    case 'date': {
+      const d = item.meta.dateTaken ?? new Date(item.lastModified);
+      return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+    }
+    case 'orientation':
+      return getImageOrientationLabel(item);
+    case 'extension':
+      return splitNameAndExt(item.originalName).ext.replace(/^\./, '').toLowerCase();
+  }
+}
+
+export function doesRuleMatch(item: BatchImageItem, rule: RenameRule): boolean {
+  if (!rule.enabled) return false;
+  const fieldVal = getRuleFieldValue(item, rule.field);
+  const needle = rule.matchValue.trim();
+
+  if (rule.operator === 'is_empty') {
+    return fieldVal.length === 0;
+  }
+
+  if (rule.operator === 'between_dates') {
+    if (!fieldVal) return false;
+    const from = needle;
+    const to = (rule.matchValueTo || '').trim();
+    if (!from && !to) return false;
+    if (from && fieldVal < from) return false;
+    if (to && fieldVal > to) return false;
+    return true;
+  }
+
+  if (!needle) return false;
+  const hayLower = fieldVal.toLowerCase();
+  const needleLower = needle.toLowerCase();
+
+  switch (rule.operator) {
+    case 'contains':
+      return hayLower.includes(needleLower);
+    case 'equals':
+      // Bei Land auch direkten Match auf Land ODER Ländercode erlauben
+      if (rule.field === 'country') {
+        return (
+          (item.geo?.country || '').toLowerCase() === needleLower ||
+          (item.geo?.countryCode || '').toLowerCase() === needleLower
+        );
+      }
+      return hayLower === needleLower;
+    case 'starts_with':
+      return hayLower.startsWith(needleLower);
+    case 'not_contains':
+      return !hayLower.includes(needleLower);
+  }
+}
+
+export function evaluateRulesForItem(
+  item: BatchImageItem,
+  rules: RenameRule[],
+  matchMode: RuleMatchMode,
+  fallbackText: string,
+  separator: SeparatorChar,
+): string {
+  const matchedTexts: string[] = [];
+  for (const rule of rules) {
+    if (!rule.outputText.trim()) continue;
+    if (doesRuleMatch(item, rule)) {
+      matchedTexts.push(rule.outputText.trim());
+      if (matchMode === 'first') break;
+    }
+  }
+  if (matchedTexts.length === 0) {
+    return fallbackText.trim();
+  }
+  return matchedTexts.join(separator || '_');
 }
 
 export function sortBatchItems(items: BatchImageItem[], order: SortOrder): BatchImageItem[] {
@@ -308,6 +506,15 @@ export function buildRenamePlan(
           break;
         case 'counter':
           val = String(currentCounter).padStart(schema.counterDigits, '0');
+          break;
+        case 'rule_text':
+          val = evaluateRulesForItem(
+            item,
+            schema.rules,
+            schema.ruleMatchMode,
+            schema.ruleFallbackText,
+            schema.separator,
+          );
           break;
         case 'text':
           val = tok.value || '';

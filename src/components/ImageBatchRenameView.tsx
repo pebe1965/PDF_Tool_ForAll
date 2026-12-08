@@ -17,6 +17,7 @@ import {
   FolderOpen,
   FolderOutput,
   FolderPen,
+  GitBranch,
   Globe,
   Image as ImageIcon,
   Images,
@@ -42,13 +43,23 @@ import {
 } from '../lib/exifReader';
 import {
   BatchImageItem,
+  createRule,
   createStoreZipBlob,
   createToken,
   DEFAULT_RENAME_SCHEMA,
+  doesRuleMatch,
   effectiveCity,
   buildRenamePlan,
+  loadSavedRules,
+  RenameRule,
   RenameSchemaConfig,
   RenameTokenKind,
+  RULE_FIELD_LABELS,
+  RULE_OPERATOR_LABELS,
+  RuleField,
+  RuleMatchMode,
+  RuleOperator,
+  saveRulesToStorage,
   SCHEMA_PRESETS,
   SeparatorChar,
   SortOrder,
@@ -77,10 +88,11 @@ const TOKEN_STYLE: Record<string, string> = {
   date: 'bg-sky-50 text-sky-800 border-sky-200',
   location: 'bg-emerald-50 text-emerald-800 border-emerald-200',
   meta: 'bg-violet-50 text-violet-800 border-violet-200',
+  rule: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
   custom: 'bg-amber-50 text-amber-800 border-amber-200',
 };
 
-function tokenCategory(kind: RenameTokenKind): 'date' | 'location' | 'meta' | 'custom' {
+function tokenCategory(kind: RenameTokenKind): 'date' | 'location' | 'meta' | 'custom' | 'rule' {
   return TOKEN_CATALOG.find((t) => t.kind === kind)?.category ?? 'custom';
 }
 
@@ -136,7 +148,15 @@ async function createThumbnailUrl(blob: Blob): Promise<{ url?: string; width?: n
 export const ImageBatchRenameView: React.FC = () => {
   const [desktopAvailable, setDesktopAvailable] = useState(false);
   const [items, setItems] = useState<BatchImageItem[]>([]);
-  const [schema, setSchema] = useState<RenameSchemaConfig>(DEFAULT_RENAME_SCHEMA);
+  const [schema, setSchema] = useState<RenameSchemaConfig>(() => {
+    const saved = loadSavedRules();
+    return {
+      ...DEFAULT_RENAME_SCHEMA,
+      rules: saved.rules,
+      ruleMatchMode: saved.ruleMatchMode,
+      ruleFallbackText: saved.ruleFallbackText,
+    };
+  });
   const [includeSubfolders, setIncludeSubfolders] = useState(false);
   const [outputMode, setOutputMode] = useState<OutputMode>('zip');
   const [targetDir, setTargetDir] = useState<string>('');
@@ -191,6 +211,11 @@ export const ImageBatchRenameView: React.FC = () => {
   useEffect(() => {
     void checkDesktopCapabilities();
   }, [checkDesktopCapabilities]);
+
+  // Wenn-Dann-Regeln dauerhaft lokal speichern
+  useEffect(() => {
+    saveRulesToStorage(schema.rules, schema.ruleMatchMode, schema.ruleFallbackText);
+  }, [schema.rules, schema.ruleMatchMode, schema.ruleFallbackText]);
 
   // Thumbnail-URLs beim Unmount freigeben
   useEffect(() => {
@@ -487,6 +512,61 @@ export const ImageBatchRenameView: React.FC = () => {
       ...prev,
       separator: preset.separator,
       tokens: preset.tokens.map((t) => createToken(t.kind, t.value)),
+    }));
+  };
+
+  /* ---------------------------------------------------------------- */
+  /* Wenn-Dann-Regeln                                                 */
+  /* ---------------------------------------------------------------- */
+
+  const hasRuleTokenInSchema = useMemo(
+    () => schema.tokens.some((t) => t.kind === 'rule_text'),
+    [schema.tokens],
+  );
+
+  const detectedCameras = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of items) {
+      const cam = (item.meta.camera || '').trim();
+      if (cam) counts.set(cam, (counts.get(cam) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 6);
+  }, [items]);
+
+  const addNewRule = (partial?: Partial<RenameRule>, ensureToken = true) => {
+    setSchema((prev) => {
+      const hasTok = prev.tokens.some((t) => t.kind === 'rule_text');
+      let nextTokens = prev.tokens;
+      if (ensureToken && !hasTok) {
+        // Sinnvoll vor einer abschließenden Laufnummer einfügen, sonst am Ende
+        const lastIdx = prev.tokens.length - 1;
+        if (lastIdx >= 0 && prev.tokens[lastIdx].kind === 'counter') {
+          nextTokens = [...prev.tokens.slice(0, lastIdx), createToken('rule_text'), prev.tokens[lastIdx]];
+        } else {
+          nextTokens = [...prev.tokens, createToken('rule_text')];
+        }
+      }
+      return {
+        ...prev,
+        tokens: nextTokens,
+        rules: [...prev.rules, createRule(partial)],
+      };
+    });
+  };
+
+  const updateRule = (id: string, patch: Partial<RenameRule>) => {
+    setSchema((prev) => ({
+      ...prev,
+      rules: prev.rules.map((r) => (r.id === id ? { ...r, ...patch } : r)),
+    }));
+  };
+
+  const removeRule = (id: string) => {
+    setSchema((prev) => ({
+      ...prev,
+      rules: prev.rules.filter((r) => r.id !== id),
     }));
   };
 
@@ -1242,6 +1322,253 @@ export const ImageBatchRenameView: React.FC = () => {
               Alles klein
             </label>
           </div>
+        </section>
+
+        {/* 3b. Wenn-Dann-Regeln (Bedingungen für die Benennung) */}
+        <section className="rounded-2xl border border-fuchsia-200/80 bg-fuchsia-50/40 p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-xs font-bold uppercase tracking-wider text-fuchsia-800 flex items-center gap-1.5">
+              <GitBranch size={14} className="text-fuchsia-600" />
+              Wenn-Dann-Regeln
+            </h2>
+            <button
+              type="button"
+              onClick={() => addNewRule()}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-700 text-white text-[11px] font-semibold shadow-sm transition cursor-pointer"
+            >
+              <Plus size={12} />
+              Neue Regel
+            </button>
+          </div>
+
+          <p className="text-[11px] text-slate-600 leading-snug">
+            Beispiel: Wenn <strong>Kamera</strong> enthält <em>Samsung</em> → schreibe <strong>Verena</strong>. Regeln werden dauerhaft gemerkt.
+          </p>
+
+          {/* Erkannte Kameras aus den geladenen Bildern als 1-Klick-Vorschlag */}
+          {detectedCameras.length > 0 && (
+            <div className="space-y-1">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+                Erkannte Kameras als Regel anlegen:
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {detectedCameras.map(([cam, count]) => (
+                  <button
+                    key={cam}
+                    type="button"
+                    onClick={() =>
+                      addNewRule({
+                        field: 'camera',
+                        operator: 'contains',
+                        matchValue: cam,
+                        outputText: '',
+                      })
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white hover:bg-fuchsia-50 border border-fuchsia-200 text-[11px] text-slate-700 hover:text-fuchsia-800 transition cursor-pointer"
+                    title={`Regel für Kamera „${cam}“ hinzufügen`}
+                  >
+                    <Plus size={10} className="text-fuchsia-600" />
+                    <span className="truncate max-w-[160px]">{cam}</span>
+                    <span className="text-[10px] text-slate-400">({count})</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Hinweis, falls Regeln existieren, aber Baustein 'Regel-Text' fehlt */}
+          {schema.rules.length > 0 && !hasRuleTokenInSchema && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 px-2.5 py-2 text-[11px] text-amber-900 flex items-center justify-between gap-2">
+              <span>Der Baustein <strong>Regel-Text</strong> fehlt noch im Schema.</span>
+              <button
+                type="button"
+                onClick={() => addToken('rule_text')}
+                className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-semibold shrink-0 cursor-pointer"
+              >
+                + Einfügen
+              </button>
+            </div>
+          )}
+
+          {/* Liste der Regeln */}
+          {schema.rules.length > 0 && (
+            <div className="space-y-2">
+              {schema.rules.map((rule) => {
+                const matchCount = items.reduce((acc, it) => acc + (doesRuleMatch(it, rule) ? 1 : 0), 0);
+                return (
+                  <div
+                    key={rule.id}
+                    className={`rounded-xl border bg-white p-2.5 space-y-2 transition ${
+                      rule.enabled ? 'border-fuchsia-200/90' : 'border-slate-200 opacity-60'
+                    }`}
+                  >
+                    {/* Kopfzeile der Regel */}
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="inline-flex items-center gap-1.5 text-[11px] font-bold text-fuchsia-800 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={rule.enabled}
+                          onChange={(e) => updateRule(rule.id, { enabled: e.target.checked })}
+                          className="rounded border-slate-300 text-fuchsia-600"
+                        />
+                        WENN
+                      </label>
+                      <div className="flex items-center gap-1.5">
+                        {items.length > 0 && (
+                          <span
+                            className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                              matchCount > 0
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-500'
+                            }`}
+                          >
+                            {matchCount} Treffer
+                          </span>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => removeRule(rule.id)}
+                          className="text-slate-400 hover:text-rose-600 cursor-pointer"
+                          title="Regel löschen"
+                        >
+                          <X size={13} />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Feld & Operator */}
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <select
+                        value={rule.field}
+                        onChange={(e) => {
+                          const nextField = e.target.value as RuleField;
+                          const patch: Partial<RenameRule> = { field: nextField };
+                          if (nextField === 'date' && rule.operator !== 'between_dates') {
+                            patch.operator = 'between_dates';
+                          } else if (nextField !== 'date' && rule.operator === 'between_dates') {
+                            patch.operator = 'contains';
+                          }
+                          if (nextField === 'orientation') {
+                            patch.operator = 'equals';
+                            patch.matchValue = rule.matchValue || 'Hochformat';
+                          }
+                          updateRule(rule.id, patch);
+                        }}
+                        className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] text-slate-800"
+                      >
+                        {(Object.keys(RULE_FIELD_LABELS) as RuleField[]).map((f) => (
+                          <option key={f} value={f}>
+                            {RULE_FIELD_LABELS[f]}
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={rule.operator}
+                        onChange={(e) => updateRule(rule.id, { operator: e.target.value as RuleOperator })}
+                        className="px-2 py-1 rounded-lg border border-slate-200 bg-slate-50 text-[11px] text-slate-800"
+                      >
+                        {(Object.keys(RULE_OPERATOR_LABELS) as RuleOperator[])
+                          .filter((op) => op !== 'between_dates' || rule.field === 'date')
+                          .map((op) => (
+                            <option key={op} value={op}>
+                              {RULE_OPERATOR_LABELS[op]}
+                            </option>
+                          ))}
+                      </select>
+                    </div>
+
+                    {/* Vergleichswert */}
+                    {rule.operator !== 'is_empty' && (
+                      rule.operator === 'between_dates' ? (
+                        <div className="grid grid-cols-2 gap-1.5">
+                          <input
+                            type="date"
+                            value={rule.matchValue}
+                            onChange={(e) => updateRule(rule.id, { matchValue: e.target.value })}
+                            className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-800"
+                            title="Von Datum"
+                          />
+                          <input
+                            type="date"
+                            value={rule.matchValueTo || ''}
+                            onChange={(e) => updateRule(rule.id, { matchValueTo: e.target.value })}
+                            className="px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-800"
+                            title="Bis Datum"
+                          />
+                        </div>
+                      ) : rule.field === 'orientation' ? (
+                        <select
+                          value={rule.matchValue || 'Hochformat'}
+                          onChange={(e) => updateRule(rule.id, { matchValue: e.target.value })}
+                          className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-800"
+                        >
+                          <option value="Querformat">Querformat</option>
+                          <option value="Hochformat">Hochformat</option>
+                          <option value="Quadratisch">Quadratisch</option>
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={rule.matchValue}
+                          onChange={(e) => updateRule(rule.id, { matchValue: e.target.value })}
+                          placeholder={
+                            rule.field === 'camera'
+                              ? 'z. B. Samsung oder iPhone'
+                              : rule.field === 'city'
+                                ? 'z. B. New York'
+                                : rule.field === 'country'
+                                  ? 'z. B. DE oder USA'
+                                  : rule.field === 'extension'
+                                    ? 'z. B. heic oder png'
+                                    : 'Suchwert …'
+                          }
+                          className="w-full px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 focus:outline-none focus:ring-2 focus:ring-fuchsia-500/25 focus:border-fuchsia-400"
+                        />
+                      )
+                    )}
+
+                    {/* DANN Ausgabe-Text */}
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-bold text-emerald-700 shrink-0">DANN</span>
+                      <input
+                        type="text"
+                        value={rule.outputText}
+                        onChange={(e) => updateRule(rule.id, { outputText: e.target.value })}
+                        placeholder="Text schreiben (z. B. Verena)"
+                        className="flex-1 min-w-0 px-2.5 py-1 rounded-lg border border-emerald-300 bg-emerald-50/40 text-xs font-semibold text-emerald-900 focus:outline-none focus:ring-2 focus:ring-emerald-500/25"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+
+              {/* Modus & Sonst-Text */}
+              <div className="grid grid-cols-2 gap-1.5 pt-0.5">
+                <div>
+                  <label className="block text-[10px] font-medium text-slate-500 mb-0.5">Bei mehreren Treffern</label>
+                  <select
+                    value={schema.ruleMatchMode}
+                    onChange={(e) => setSchema((s) => ({ ...s, ruleMatchMode: e.target.value as RuleMatchMode }))}
+                    className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-800"
+                  >
+                    <option value="first">Erste Regel gewinnt</option>
+                    <option value="all">Alle kombinieren</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-medium text-slate-500 mb-0.5">Sonst (Fallback)</label>
+                  <input
+                    type="text"
+                    value={schema.ruleFallbackText}
+                    onChange={(e) => setSchema((s) => ({ ...s, ruleFallbackText: e.target.value }))}
+                    placeholder="leer = weglassen"
+                    className="w-full px-2 py-1 rounded-lg border border-slate-200 bg-white text-[11px] text-slate-800"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* 4. Ausgabe & Ausführen */}

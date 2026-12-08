@@ -9,7 +9,7 @@
     },
     {
       "module": "Bilder & Unkenntlich machen",
-      "description": "Fotos und PDFs verpixeln, schwärzen oder weichzeichnen, Namen im PDF suchen und entfernen, Fotos ohne GPS-Daten speichern sowie Bilder im Stapel per Klick-Schema nach Aufnahmedatum, GPS-Standort und Kamera umbenennen."
+      "description": "Fotos und PDFs verpixeln oder schwärzen, Namen im PDF entfernen, Fotos ohne GPS speichern sowie Bilder im Stapel per Klick-Schema und Wenn-Dann-Regeln nach Datum, GPS-Standort und Kamera umbenennen."
     },
     {
       "module": "Hintergrund, Vorlagen & Formen",
