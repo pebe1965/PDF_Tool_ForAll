@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { EyeOff, FolderPen, Minimize2, Film, Sparkles } from 'lucide-react';
+import { EyeOff, FolderPen, Minimize2 } from 'lucide-react';
 import { ImageEditorView } from './ImageEditorView';
 import { ImageBatchRenameView } from './ImageBatchRenameView';
+import { ImageCompressView } from './ImageCompressView';
 
 export type ImageSubTab = 'redact' | 'rename' | 'compress';
 
@@ -35,9 +36,8 @@ const SUB_TABS: {
   {
     id: 'compress',
     label: 'Komprimieren & Konvertieren',
-    subtitle: 'WebP & WebM für Web & WhatsApp',
+    subtitle: 'WebP, JPEG, PNG, AVIF, WebM, MP4 & GIF für Web & WhatsApp',
     icon: Minimize2,
-    badge: 'Bald',
   },
 ];
 
@@ -116,32 +116,9 @@ export const ImagesHubView: React.FC<ImagesHubViewProps> = ({
           <ImageBatchRenameView />
         </div>
 
-        {subTab === 'compress' && (
-          <div className="h-full w-full overflow-y-auto p-6 sm:p-10 flex items-center justify-center">
-            <div className="max-w-xl w-full bg-white rounded-2xl border border-slate-200/80 shadow-sm p-8 text-center space-y-4">
-              <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-rose-500 to-amber-500 text-white mx-auto flex items-center justify-center shadow-md shadow-rose-500/20">
-                <Film size={26} />
-              </div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-50 text-rose-700 text-xs font-semibold border border-rose-200/70">
-                <Sparkles size={12} />
-                <span>Nächster Ausbauschritt</span>
-              </div>
-              <h2 className="text-xl font-bold text-slate-900">
-                Bilder &amp; Videos komprimieren und konvertieren
-              </h2>
-              <p className="text-sm text-slate-600 leading-relaxed">
-                Dieser Bereich wird als Nächstes ausgebaut: Stapel-Komprimierung für Homepage,
-                E-Mail und schnellen Versand (z. B. WhatsApp) – inklusive moderner Formate wie{' '}
-                <strong>WebP</strong> für Bilder und <strong>WebM</strong> für Videos.
-              </p>
-              <div className="pt-2 flex flex-wrap items-center justify-center gap-2 text-xs text-slate-500">
-                <span className="px-2.5 py-1 rounded-lg bg-slate-100 font-medium">WebP / JPEG / PNG</span>
-                <span className="px-2.5 py-1 rounded-lg bg-slate-100 font-medium">WebM / MP4 Video</span>
-                <span className="px-2.5 py-1 rounded-lg bg-slate-100 font-medium">Presets: Homepage &amp; WhatsApp</span>
-              </div>
-            </div>
-          </div>
-        )}
+        <div className={subTab === 'compress' ? 'h-full w-full overflow-hidden' : 'hidden'}>
+          <ImageCompressView />
+        </div>
       </div>
     </div>
   );

@@ -32,6 +32,22 @@ IMAGE_EXTENSIONS = {
     ".heic", ".heif", ".tif", ".tiff", ".avif",
 }
 
+VIDEO_EXTENSIONS = {
+    ".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v", ".mpeg", ".mpg", ".3gp",
+}
+
+MEDIA_EXTENSIONS = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
+
+
+def _find_ffmpeg() -> str | None:
+    found = shutil.which("ffmpeg")
+    if found:
+        return found
+    for candidate in ("/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg", "/usr/bin/ffmpeg"):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
 FS_LOCK = threading.Lock()
 ALLOWED_FS_FILES: set[str] = set()
 ALLOWED_FS_DIRS: set[str] = set()
@@ -164,6 +180,187 @@ def _list_images_in_folder(folder: Path, recursive: bool = False) -> list[dict]:
             continue
     items.sort(key=lambda x: x["name"].lower())
     return items
+
+
+def _pick_media_files_native(prompt: str = "Bilder & Videos auswählen") -> tuple[list[str], bool, str | None]:
+    """Öffnet den nativen Mehrfach-Dateiauswahldialog für Bilder und Videos."""
+    safe_prompt = prompt.replace('"', '\\"')
+    try:
+        if sys.platform == "darwin":
+            script = (
+                f'set chosen to choose file with prompt "{safe_prompt}" '
+                'of type {"public.image", "public.movie"} with multiple selections allowed\n'
+                'set out to ""\n'
+                'repeat with f in chosen\n'
+                '  set out to out & POSIX path of f & linefeed\n'
+                'end repeat\n'
+                'return out'
+            )
+            res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+            if res.returncode != 0:
+                if "-128" in (res.stderr or ""):
+                    return [], True, None
+                return [], False, (res.stderr or "Datei-Dialog fehlgeschlagen.").strip()
+            paths = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+            return paths, len(paths) == 0, None
+        elif sys.platform == "win32":
+            ps_script = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+                "$d.Multiselect = $true; "
+                f"$d.Title = '{safe_prompt}'; "
+                "$d.Filter = 'Bilder & Videos|*.jpg;*.jpeg;*.png;*.webp;*.heic;*.heif;*.gif;*.bmp;*.tif;*.tiff;*.avif;*.mp4;*.mov;*.webm;*.mkv;*.avi;*.m4v|Alle Dateien|*.*'; "
+                "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $d.FileNames | ForEach-Object { Write-Output $_ } }"
+            )
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+                capture_output=True, text=True
+            )
+            paths = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+            return paths, len(paths) == 0, None
+        return [], False, "Nativer Datei-Dialog wird auf diesem System nicht unterstützt."
+    except Exception as exc:
+        return [], False, str(exc)
+
+
+def _list_media_in_folder(folder: Path, recursive: bool = False) -> list[dict]:
+    items = []
+    iterator = folder.rglob("*") if recursive else folder.iterdir()
+    for p in iterator:
+        try:
+            if not p.is_file() or p.name.startswith("."):
+                continue
+            ext = p.suffix.lower()
+            if ext not in MEDIA_EXTENSIONS:
+                continue
+            stat = p.stat()
+            resolved = _register_allowed_file(p)
+            items.append({
+                "path": resolved,
+                "name": p.name,
+                "dir": str(p.parent),
+                "size": stat.st_size,
+                "lastModified": int(stat.st_mtime * 1000),
+                "mediaType": "video" if ext in VIDEO_EXTENSIONS else "image",
+            })
+        except OSError:
+            continue
+    items.sort(key=lambda x: x["name"].lower())
+    return items
+
+
+def _sanitize_timecode(raw: str) -> str | None:
+    val = str(raw or "").strip()
+    if not val:
+        return None
+    if re.fullmatch(r"\d+(\.\d+)?", val) or re.fullmatch(r"\d{1,2}:\d{2}(:\d{2}(\.\d+)?)?", val):
+        return val
+    return None
+
+
+def _run_ffmpeg_convert(src_path: Path, dst_path: Path, opts: dict) -> tuple[bool, str | None]:
+    ffmpeg_bin = _find_ffmpeg()
+    if not ffmpeg_bin:
+        return False, "FFmpeg ist nicht installiert. Bitte unter macOS 'brew install ffmpeg' ausführen."
+
+    media_type = str(opts.get("mediaType", "image"))
+    fmt = str(opts.get("format", "webp")).lower()
+    quality = max(10, min(100, int(opts.get("quality", 80))))
+    max_dim = max(0, int(opts.get("maxDim", 0)))
+    fps = max(0, int(opts.get("fps", 0)))
+    mute = bool(opts.get("mute", False))
+    trim_start = _sanitize_timecode(opts.get("trimStart", ""))
+    trim_end = _sanitize_timecode(opts.get("trimEnd", ""))
+
+    cmd = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error"]
+    if media_type == "video" and trim_start:
+        cmd += ["-ss", trim_start]
+    cmd += ["-i", str(src_path)]
+    if media_type == "video" and trim_end:
+        cmd += ["-to", trim_end]
+
+    if media_type == "image":
+        if max_dim > 0:
+            vf = f"scale='min({max_dim},iw)':'min({max_dim},ih)':force_original_aspect_ratio=decrease"
+            cmd += ["-vf", vf]
+        cmd += ["-map_metadata", "-1", "-frames:v", "1"]
+        if fmt == "webp":
+            cmd += ["-c:v", "libwebp", "-quality", str(quality), "-compression_level", "4"]
+        elif fmt in ("jpeg", "jpg"):
+            # FFmpeg mjpeg q:v 2 (best) .. 31 (smallest)
+            qscale = max(2, min(31, round(31 - (quality / 100.0) * 29)))
+            cmd += ["-c:v", "mjpeg", "-q:v", str(qscale)]
+        elif fmt == "png":
+            cmd += ["-c:v", "png", "-compression_level", "9"]
+        elif fmt == "avif":
+            crf = max(12, min(55, round(60 - (quality / 100.0) * 45)))
+            cmd += ["-c:v", "libaom-av1", "-still-picture", "1", "-crf", str(crf), "-cpu-used", "6"]
+        else:
+            cmd += ["-c:v", "libwebp", "-quality", str(quality)]
+    else:
+        # Video oder Audio-Extraktion
+        if fmt == "mp3":
+            bitrate = "192k" if quality >= 80 else ("128k" if quality >= 55 else "96k")
+            cmd += ["-vn", "-c:a", "libmp3lame", "-b:a", bitrate]
+        elif fmt == "gif":
+            gif_fps = fps if fps > 0 else 12
+            gif_scale = f"scale='min({max_dim or 480},iw)':-2:flags=lanczos"
+            cmd += [
+                "-vf",
+                f"fps={gif_fps},{gif_scale},split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse",
+                "-loop", "0",
+            ]
+        else:
+            vf_parts = []
+            if max_dim > 0:
+                # max_dim als maximale Breite/Höhe mit geraden Pixeln (wichtig für H.264/VP9)
+                vf_parts.append(
+                    f"scale='if(gte(iw,ih),min({max_dim},iw),-2)':'if(gt(ih,iw),min({max_dim},ih),-2)'"
+                )
+            else:
+                vf_parts.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+            if fps > 0:
+                vf_parts.append(f"fps={fps}")
+            if vf_parts:
+                cmd += ["-vf", ",".join(vf_parts)]
+
+            if fmt == "webm":
+                # VP9 CRF: 18 (sehr hoch) bis 42 (sehr klein)
+                crf = max(18, min(44, round(46 - (quality / 100.0) * 28)))
+                cmd += ["-c:v", "libvpx-vp9", "-crf", str(crf), "-b:v", "0", "-deadline", "good", "-cpu-used", "4"]
+                if mute:
+                    cmd += ["-an"]
+                else:
+                    cmd += ["-c:a", "libopus", "-b:a", "96k"]
+            elif fmt == "mp4_hevc":
+                crf = max(20, min(40, round(42 - (quality / 100.0) * 22)))
+                cmd += ["-c:v", "libx265", "-tag:v", "hvc1", "-crf", str(crf), "-preset", "fast", "-movflags", "+faststart"]
+                if mute:
+                    cmd += ["-an"]
+                else:
+                    cmd += ["-c:a", "aac", "-b:a", "128k"]
+            else:
+                # Standard MP4 (H.264 — kompatibel mit WhatsApp, iOS, macOS, Windows, Browser)
+                crf = max(18, min(38, round(40 - (quality / 100.0) * 22)))
+                cmd += ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", str(crf), "-preset", "fast", "-movflags", "+faststart"]
+                if mute:
+                    cmd += ["-an"]
+                else:
+                    cmd += ["-c:a", "aac", "-b:a", "128k"]
+
+    cmd.append(str(dst_path))
+    try:
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=600)
+        if res.returncode != 0:
+            err = (res.stderr or "Konvertierung fehlgeschlagen.").strip()
+            return False, err[:400]
+        if not dst_path.is_file() or dst_path.stat().st_size == 0:
+            return False, "Ausgabedatei wurde nicht erzeugt."
+        return True, None
+    except subprocess.TimeoutExpired:
+        return False, "Zeitüberschreitung bei der Konvertierung (max. 10 Min.)."
+    except Exception as exc:
+        return False, str(exc)
 
 
 def _sanitize_rel_path(rel: str) -> Path | None:
@@ -590,6 +787,147 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": str(exc)})
             return
 
+        if self.path == "/api/fs/pick-media":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                prompt = str(payload.get("prompt", "Bilder & Videos auswählen"))
+                paths, cancelled, err = _pick_media_files_native(prompt)
+                if err:
+                    self._send_json(500, {"ok": False, "error": err})
+                    return
+                if cancelled or not paths:
+                    self._send_json(200, {"ok": True, "cancelled": True, "files": []})
+                    return
+                files = []
+                for raw in paths:
+                    p = Path(raw)
+                    if not p.is_file():
+                        continue
+                    stat = p.stat()
+                    resolved = _register_allowed_file(p)
+                    _register_allowed_dir(p.parent)
+                    ext = p.suffix.lower()
+                    files.append({
+                        "path": resolved,
+                        "name": p.name,
+                        "dir": str(p.parent),
+                        "size": stat.st_size,
+                        "lastModified": int(stat.st_mtime * 1000),
+                        "mediaType": "video" if ext in VIDEO_EXTENSIONS else "image",
+                    })
+                self._send_json(200, {"ok": True, "cancelled": False, "files": files})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/fs/list-media":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                folder_str = str(payload.get("path", "")).strip()
+                recursive = bool(payload.get("recursive", False))
+                folder = Path(folder_str)
+                if not folder_str or not folder.is_dir():
+                    self._send_json(400, {"ok": False, "error": "Ordner nicht gefunden."})
+                    return
+                if not _is_path_allowed(folder):
+                    self._send_json(403, {"ok": False, "error": "Zugriff auf diesen Ordner nicht freigegeben."})
+                    return
+                files = _list_media_in_folder(folder, recursive=recursive)
+                self._send_json(200, {"ok": True, "files": files})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/media/convert":
+            try:
+                opts_raw = urllib.parse.unquote(self.headers.get("X-Convert-Options", "{}"))
+                opts = json.loads(opts_raw) if opts_raw else {}
+                src_path_hdr = urllib.parse.unquote(self.headers.get("X-Source-Path", "")).strip()
+                src_name_hdr = urllib.parse.unquote(self.headers.get("X-Source-Name", "input.bin")).strip()
+                length = int(self.headers.get("Content-Length", "0"))
+
+                with tempfile.TemporaryDirectory() as tmpdir:
+                    tmp_path = Path(tmpdir)
+                    if src_path_hdr:
+                        src_file = Path(src_path_hdr)
+                        if not src_file.is_file() or not _is_path_allowed(src_file):
+                            self._send_json(403, {"ok": False, "error": "Quelldatei nicht gefunden oder nicht freigegeben."})
+                            return
+                    else:
+                        if length <= 0 or length > 500 * 1024 * 1024:
+                            self._send_json(400, {"ok": False, "error": "Ungültige Dateigröße (max. 500 MB)."})
+                            return
+                        safe_in_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(src_name_hdr).name) or "input.bin"
+                        src_file = tmp_path / safe_in_name
+                        remaining = length
+                        with open(src_file, "wb") as out_f:
+                            while remaining > 0:
+                                chunk = self.rfile.read(min(remaining, 1024 * 1024))
+                                if not chunk:
+                                    break
+                                out_f.write(chunk)
+                                remaining -= len(chunk)
+
+                    fmt = str(opts.get("format", "webp")).lower()
+                    ext_map = {
+                        "webp": ".webp",
+                        "jpeg": ".jpg",
+                        "jpg": ".jpg",
+                        "png": ".png",
+                        "avif": ".avif",
+                        "webm": ".webm",
+                        "mp4": ".mp4",
+                        "mp4_hevc": ".mp4",
+                        "gif": ".gif",
+                        "mp3": ".mp3",
+                    }
+                    out_ext = ext_map.get(fmt, ".webp")
+                    out_file = tmp_path / f"output{out_ext}"
+
+                    ok, err = _run_ffmpeg_convert(src_file, out_file, opts)
+                    if not ok:
+                        self._send_json(500, {"ok": False, "error": err or "Konvertierung fehlgeschlagen."})
+                        return
+
+                    target_dir_str = str(opts.get("targetDir", "")).strip()
+                    target_name = str(opts.get("targetFileName", "")).strip() or f"{src_file.stem}{out_ext}"
+                    if target_dir_str:
+                        target_dir = Path(target_dir_str)
+                        rel = _sanitize_rel_path(target_name)
+                        if not target_dir.is_dir() or not _is_path_allowed(target_dir) or rel is None:
+                            self._send_json(403, {"ok": False, "error": "Zielordner ungültig oder nicht freigegeben."})
+                            return
+                        dst = target_dir / rel
+                        dst.parent.mkdir(parents=True, exist_ok=True)
+                        final_dst = dst
+                        if final_dst.exists():
+                            stem, suf = final_dst.stem, final_dst.suffix
+                            idx = 2
+                            while final_dst.exists():
+                                final_dst = final_dst.with_name(f"{stem}_{idx}{suf}")
+                                idx += 1
+                        shutil.copy2(str(out_file), str(final_dst))
+                        _register_allowed_file(final_dst)
+                        self._send_json(200, {
+                            "ok": True,
+                            "targetPath": str(final_dst),
+                            "size": final_dst.stat().st_size,
+                        })
+                        return
+
+                    data = out_file.read_bytes()
+                    ctype, _ = mimetypes.guess_type(str(out_file))
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype or "application/octet-stream")
+                    self.send_header("Content-Length", str(len(data)))
+                    self.end_headers()
+                    self.wfile.write(data)
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
         if self.path == "/api/fs/undo-rename":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -646,6 +984,7 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
                 "ok": True,
                 "desktop": True,
                 "platform": sys.platform,
+                "ffmpeg": bool(_find_ffmpeg()),
             })
             return
 
