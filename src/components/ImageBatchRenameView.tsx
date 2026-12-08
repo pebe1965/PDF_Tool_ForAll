@@ -8,8 +8,11 @@ import {
   Check,
   CheckCircle2,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Download,
   ExternalLink,
+  Eye,
   FolderInput,
   FolderOpen,
   FolderOutput,
@@ -28,6 +31,7 @@ import {
   Undo2,
   Upload,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   formatGpsShort,
@@ -154,31 +158,39 @@ export const ImageBatchRenameView: React.FC = () => {
   } | null>(null);
   const [lastUndoLog, setLastUndoLog] = useState<UndoEntry[] | null>(null);
   const [expandedDetailId, setExpandedDetailId] = useState<string | null>(null);
+  const [previewItemId, setPreviewItemId] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewLoadError, setPreviewLoadError] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const itemsRef = useRef<BatchImageItem[]>([]);
   itemsRef.current = items;
 
   const hasBrowserDirPicker = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === '127.0.0.1' || window.location.hostname === 'localhost');
+
+  const checkDesktopCapabilities = useCallback(async () => {
+    try {
+      const r = await fetch('/api/fs/capabilities', { cache: 'no-store' });
+      if (!r.ok) return;
+      const contentType = r.headers.get('content-type') || '';
+      if (!contentType.includes('application/json')) return;
+      const data = await r.json();
+      if (data?.desktop) {
+        setDesktopAvailable(true);
+        setOutputMode((prev) => (prev === 'zip' ? 'copy' : prev));
+      }
+    } catch {
+      // Browser-Modus ohne lokalen Server
+    }
+  }, []);
 
   // Prüfen, ob der lokale Desktop-Server (server.py) läuft
   useEffect(() => {
-    let active = true;
-    fetch('/api/fs/capabilities')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (active && data?.desktop) {
-          setDesktopAvailable(true);
-          setOutputMode('copy');
-        }
-      })
-      .catch(() => {
-        // Browser-Modus ohne lokalen Server
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+    void checkDesktopCapabilities();
+  }, [checkDesktopCapabilities]);
 
   // Thumbnail-URLs beim Unmount freigeben
   useEffect(() => {
@@ -503,6 +515,52 @@ export const ImageBatchRenameView: React.FC = () => {
 
   const selectedPlan = useMemo(() => plan.filter((p) => p.item.selected), [plan]);
 
+  // Aktuelles Vorschau-Bild in der gefilterten Liste finden
+  const previewIndex = useMemo(
+    () => (previewItemId ? filteredPlan.findIndex((e) => e.item.id === previewItemId) : -1),
+    [filteredPlan, previewItemId],
+  );
+  const previewEntry = previewIndex >= 0 ? filteredPlan[previewIndex] : null;
+
+  // Vollbild-Vorschau-URL erst bei Bedarf erzeugen und beim Wechsel sauber freigeben
+  useEffect(() => {
+    setPreviewLoadError(false);
+    if (!previewEntry) {
+      setPreviewUrl(null);
+      return;
+    }
+    const { item } = previewEntry;
+    if (item.file) {
+      const objUrl = URL.createObjectURL(item.file);
+      setPreviewUrl(objUrl);
+      return () => URL.revokeObjectURL(objUrl);
+    }
+    if (item.sourcePath) {
+      setPreviewUrl(`/api/fs/read-file?path=${encodeURIComponent(item.sourcePath)}`);
+      return;
+    }
+    setPreviewUrl(item.thumbnailUrl ?? null);
+  }, [previewEntry?.item.id, previewEntry?.item.sourcePath]);
+
+  // Tastatur-Navigation für die Vorschau (Esc, Pfeil links/rechts)
+  useEffect(() => {
+    if (!previewEntry) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setPreviewItemId(null);
+      } else if (e.key === 'ArrowLeft' && previewIndex > 0) {
+        e.preventDefault();
+        setPreviewItemId(filteredPlan[previewIndex - 1].item.id);
+      } else if (e.key === 'ArrowRight' && previewIndex < filteredPlan.length - 1) {
+        e.preventDefault();
+        setPreviewItemId(filteredPlan[previewIndex + 1].item.id);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewEntry, previewIndex, filteredPlan]);
+
   // Beispiel-Vorschau für das Schema (nutzt 1. ausgewähltes Bild oder Musterdaten)
   const schemaExampleName = useMemo(() => {
     if (selectedPlan.length > 0) return selectedPlan[0].targetRelativePath;
@@ -556,11 +614,40 @@ export const ImageBatchRenameView: React.FC = () => {
           throw new Error('Bitte wähle zuerst einen Zielordner aus.');
         }
 
-        // Sonderfall: Kopieren von Drag&Drop-Dateien ohne sourcePath -> Fallback über ZIP/Browser-Hinweis
+        // Kopieren von Drag&Drop-Dateien ohne sourcePath -> direkt über /api/fs/save-file in den Zielordner schreiben
         if (outputMode === 'copy' && !allSelectedHaveLocalPath) {
-          throw new Error(
-            'Einige Bilder wurden per Drag & Drop ohne Originalpfad geladen. Nutze dafür „Als ZIP-Archiv speichern“ oder lade die Bilder über „Ordner öffnen“.',
-          );
+          let saved = 0;
+          const undoEntries: UndoEntry[] = [];
+          for (const entry of selectedPlan) {
+            const bytes = await readItemBytes(entry.item);
+            const saveResp = await fetch('/api/fs/save-file', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'X-Target-Dir': encodeURIComponent(targetDir),
+                'X-Relative-Path': encodeURIComponent(entry.targetRelativePath),
+              },
+              body: bytes as unknown as BodyInit,
+            });
+            const saveData = await saveResp.json();
+            if (!saveResp.ok || !saveData.ok) {
+              throw new Error(saveData.error || `Fehler beim Speichern von ${entry.newFileName}`);
+            }
+            saved += 1;
+            if (saveData.targetPath) {
+              undoEntries.push({
+                mode: 'copy',
+                sourcePath: entry.item.originalName,
+                targetPath: saveData.targetPath,
+              });
+            }
+          }
+          if (undoEntries.length > 0) setLastUndoLog(undoEntries);
+          setStatusMessage({
+            type: 'success',
+            text: `${saved} Bild(er) erfolgreich in den gewählten Zielordner gespeichert!`,
+          });
+          return;
         }
 
         const resp = await fetch('/api/fs/batch-rename', {
@@ -770,7 +857,7 @@ export const ImageBatchRenameView: React.FC = () => {
 
   return (
     <div
-      className="h-full w-full flex flex-col lg:flex-row overflow-hidden bg-slate-50/70"
+      className="h-full w-full flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden bg-slate-50/70"
       onDragOver={(e) => {
         e.preventDefault();
         if (!isDragging) setIsDragging(true);
@@ -797,7 +884,8 @@ export const ImageBatchRenameView: React.FC = () => {
       {/* ============================================================ */}
       {/* LINKE SPALTE: Laden, Standort, Schema-Baukasten & Ausgabe     */}
       {/* ============================================================ */}
-      <aside className="w-full lg:w-[410px] xl:w-[440px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200/80 overflow-y-auto p-4 space-y-4">
+      <aside className="w-full lg:w-[410px] xl:w-[440px] shrink-0 bg-white border-b lg:border-b-0 lg:border-r border-slate-200/80 flex flex-col lg:h-full lg:overflow-hidden">
+        <div className="flex-1 lg:overflow-y-auto p-4 space-y-4">
         {/* 1. Bilder laden */}
         <section className="rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3.5 space-y-2.5">
           <div className="flex items-center justify-between">
@@ -1294,6 +1382,38 @@ export const ImageBatchRenameView: React.FC = () => {
                 </p>
               </div>
             </label>
+
+            {/* Hinweis, wenn der lokale Desktop-Datei-Dienst nicht aktiv ist */}
+            {!desktopAvailable && (
+              <div className="rounded-xl bg-amber-50/90 border border-amber-200/80 p-2.5 text-[11px] text-amber-900 space-y-1.5">
+                {isLocalHost ? (
+                  <>
+                    <p className="font-semibold">
+                      Direktes Umbenennen &amp; Ordner-Speichern noch nicht aktiv
+                    </p>
+                    <p className="text-amber-800/90 leading-snug">
+                      Falls du gerade über 1-Klick-Update aktualisiert hast: Bitte die Toolbox einmal komplett beenden (<strong>Cmd+Q</strong>) und neu öffnen, damit der lokale Datei-Dienst startet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => void checkDesktopCapabilities()}
+                      className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-semibold hover:bg-amber-100 transition cursor-pointer"
+                    >
+                      Verbindung erneut prüfen
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p className="font-semibold">Hinweis zur Browser-Version</p>
+                    <p className="text-amber-800/90 leading-snug">
+                      {hasBrowserDirPicker
+                        ? 'Im Browser kannst du oben „In Zielordner speichern“ oder ZIP wählen. Direktes Umbenennen am Originalort ist nur in der Desktop-App (Mac/Windows) möglich.'
+                        : 'Dieser Browser erlaubt keinen direkten Ordner-Zugriff ohne ZIP. Für „Am Originalort umbenennen“ und freies Speichern in einen Ordner nutze bitte die Desktop-App (Mac/Windows) oder Chrome/Edge.'}
+                    </p>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Zielordner-Auswahl für Desktop Kopieren/Verschieben */}
@@ -1314,7 +1434,11 @@ export const ImageBatchRenameView: React.FC = () => {
               </button>
             </div>
           )}
+        </section>
+        </div>
 
+        {/* Fest sichtbare Aktions-Leiste am unteren Rand der linken Spalte */}
+        <div className="shrink-0 p-3.5 border-t border-slate-200/80 bg-white/95 backdrop-blur-sm space-y-2 shadow-[0_-4px_12px_rgba(15,23,42,0.04)]">
           <button
             type="button"
             onClick={handleExecute}
@@ -1336,7 +1460,7 @@ export const ImageBatchRenameView: React.FC = () => {
               Letzte Umbenennung rückgängig machen ({lastUndoLog.length})
             </button>
           )}
-        </section>
+        </div>
       </aside>
 
       {/* ============================================================ */}
@@ -1410,6 +1534,15 @@ export const ImageBatchRenameView: React.FC = () => {
               >
                 <Trash2 size={13} />
                 Leeren
+              </button>
+              <button
+                type="button"
+                onClick={handleExecute}
+                disabled={running || selectedPlan.length === 0}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-rose-600 to-indigo-600 hover:from-rose-700 hover:to-indigo-700 text-white text-xs font-bold shadow-sm transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed whitespace-nowrap"
+              >
+                {running ? <Loader2 size={13} className="animate-spin" /> : <Check size={13} />}
+                <span>{running ? 'Verarbeite …' : actionButtonLabel}</span>
               </button>
             </div>
           </div>
@@ -1495,18 +1628,26 @@ export const ImageBatchRenameView: React.FC = () => {
                         className="mt-4 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer"
                       />
 
-                      {/* Thumbnail */}
-                      <div className="w-14 h-14 rounded-lg bg-slate-100 border border-slate-200/80 overflow-hidden shrink-0 flex items-center justify-center">
+                      {/* Thumbnail (klickbar für große Vorschau) */}
+                      <button
+                        type="button"
+                        onClick={() => setPreviewItemId(item.id)}
+                        className="group relative w-14 h-14 rounded-lg bg-slate-100 border border-slate-200/80 overflow-hidden shrink-0 flex items-center justify-center cursor-zoom-in focus:outline-none focus:ring-2 focus:ring-rose-500/40"
+                        title="Große Vorschau öffnen"
+                      >
                         {item.thumbnailUrl ? (
                           <img
                             src={item.thumbnailUrl}
                             alt={item.originalName}
-                            className="w-full h-full object-cover"
+                            className="w-full h-full object-cover transition group-hover:scale-105"
                           />
                         ) : (
                           <ImageIcon size={20} className="text-slate-400" />
                         )}
-                      </div>
+                        <span className="absolute inset-0 bg-slate-900/0 group-hover:bg-slate-900/35 transition flex items-center justify-center">
+                          <ZoomIn size={16} className="text-white opacity-0 group-hover:opacity-100 transition drop-shadow" />
+                        </span>
+                      </button>
 
                       {/* Original, Metadaten & Neuer Name */}
                       <div className="flex-1 min-w-0 space-y-1.5">
@@ -1696,15 +1837,25 @@ export const ImageBatchRenameView: React.FC = () => {
                         )}
                       </div>
 
-                      {/* Entfernen */}
-                      <button
-                        type="button"
-                        onClick={() => removeItem(item.id)}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                        title="Aus Liste entfernen"
-                      >
-                        <X size={14} />
-                      </button>
+                      {/* Vorschau & Entfernen */}
+                      <div className="flex items-center gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewItemId(item.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
+                          title="Bild-Vorschau anzeigen"
+                        >
+                          <Eye size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.id)}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                          title="Aus Liste entfernen"
+                        >
+                          <X size={14} />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -1722,6 +1873,171 @@ export const ImageBatchRenameView: React.FC = () => {
           </div>
         )}
       </section>
+
+      {/* ============================================================ */}
+      {/* LIGHTBOX: Große Bild-Vorschau mit Navigation & Metadaten     */}
+      {/* ============================================================ */}
+      {previewEntry && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex flex-col"
+          onClick={() => setPreviewItemId(null)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Bild-Vorschau"
+        >
+          {/* Kopfzeile */}
+          <div
+            className="shrink-0 px-4 sm:px-6 py-3 bg-slate-900/90 border-b border-white/10 flex items-center justify-between gap-3 text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-white/10 text-slate-200 shrink-0">
+                {previewIndex + 1} / {filteredPlan.length}
+              </span>
+              <span className="text-xs font-mono text-slate-400 truncate max-w-[220px]" title={previewEntry.item.originalName}>
+                {previewEntry.item.originalName}
+              </span>
+              <ArrowRight size={13} className="text-slate-500 shrink-0" />
+              <span
+                className="text-xs font-mono font-bold text-emerald-300 truncate max-w-[340px]"
+                title={previewEntry.targetRelativePath}
+              >
+                {previewEntry.targetRelativePath}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0">
+              <label className="flex items-center gap-1.5 text-xs text-slate-200 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={previewEntry.item.selected}
+                  onChange={() =>
+                    setItems((prev) =>
+                      prev.map((x) =>
+                        x.id === previewEntry.item.id ? { ...x, selected: !x.selected } : x,
+                      ),
+                    )
+                  }
+                  className="rounded border-slate-500 text-rose-500"
+                />
+                Ausgewählt
+              </label>
+              <button
+                type="button"
+                onClick={() => setPreviewItemId(null)}
+                className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                title="Schließen (Esc)"
+              >
+                <X size={18} />
+              </button>
+            </div>
+          </div>
+
+          {/* Bildfläche mit Vor/Zurück-Pfeilen */}
+          <div className="flex-1 min-h-0 relative flex items-center justify-center p-4 sm:p-8 select-none">
+            {previewIndex > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPreviewItemId(filteredPlan[previewIndex - 1].item.id);
+                }}
+                className="absolute left-3 sm:left-6 z-10 p-2.5 rounded-full bg-slate-900/75 hover:bg-slate-800 text-white border border-white/15 shadow-lg transition cursor-pointer"
+                title="Vorheriges Bild (←)"
+              >
+                <ChevronLeft size={24} />
+              </button>
+            )}
+
+            <div
+              className="max-h-full max-w-full flex items-center justify-center"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {previewUrl && !previewLoadError ? (
+                <img
+                  src={previewUrl}
+                  alt={previewEntry.item.originalName}
+                  onError={() => setPreviewLoadError(true)}
+                  className="max-h-[75vh] max-w-[88vw] object-contain rounded-lg shadow-2xl bg-slate-900/40"
+                />
+              ) : (
+                <div className="bg-slate-900/90 border border-white/15 rounded-2xl p-8 text-center text-slate-300 max-w-md space-y-2">
+                  <ImageIcon size={36} className="mx-auto text-slate-500" />
+                  <p className="text-sm font-semibold text-white">Vorschau für dieses Format nicht verfügbar</p>
+                  <p className="text-xs text-slate-400">
+                    Metadaten (EXIF, Aufnahmedatum &amp; GPS) wurden dennoch ausgelesen und können zum Umbenennen genutzt werden.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {previewIndex < filteredPlan.length - 1 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setPreviewItemId(filteredPlan[previewIndex + 1].item.id);
+                }}
+                className="absolute right-3 sm:right-6 z-10 p-2.5 rounded-full bg-slate-900/75 hover:bg-slate-800 text-white border border-white/15 shadow-lg transition cursor-pointer"
+                title="Nächstes Bild (→)"
+              >
+                <ChevronRight size={24} />
+              </button>
+            )}
+          </div>
+
+          {/* Fußzeile mit Metadaten */}
+          <div
+            className="shrink-0 px-4 sm:px-6 py-2.5 bg-slate-900/90 border-t border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-300"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <span className="inline-flex items-center gap-1.5">
+                <Calendar size={13} className="text-sky-400" />
+                {formatDateGerman(previewEntry.item.meta.dateTaken)}
+              </span>
+
+              {(effectiveCity(previewEntry.item) || previewEntry.item.meta.gps) && (
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin size={13} className="text-emerald-400" />
+                  <span>
+                    {effectiveCity(previewEntry.item) ||
+                      (previewEntry.item.meta.gps ? formatGpsShort(previewEntry.item.meta.gps) : '')}
+                    {previewEntry.item.geo?.country ? `, ${previewEntry.item.geo.country}` : ''}
+                  </span>
+                  {previewEntry.item.meta.gps && (
+                    <a
+                      href={`https://www.openstreetmap.org/?mlat=${previewEntry.item.meta.gps.lat}&mlon=${previewEntry.item.meta.gps.lon}#map=15/${previewEntry.item.meta.gps.lat}/${previewEntry.item.meta.gps.lon}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-sky-400 hover:text-sky-300 inline-flex items-center gap-0.5 ml-1"
+                    >
+                      Karte <ExternalLink size={11} />
+                    </a>
+                  )}
+                </span>
+              )}
+
+              {previewEntry.item.meta.camera && (
+                <span className="inline-flex items-center gap-1.5">
+                  <Camera size={13} className="text-violet-400" />
+                  {previewEntry.item.meta.camera}
+                </span>
+              )}
+            </div>
+
+            <div className="text-[11px] text-slate-400 flex items-center gap-3">
+              <span>
+                {formatBytes(previewEntry.item.size)}
+                {previewEntry.item.meta.width && previewEntry.item.meta.height
+                  ? ` · ${previewEntry.item.meta.width} × ${previewEntry.item.meta.height} px`
+                  : ''}
+              </span>
+              <span className="hidden sm:inline text-slate-500">← / → blättern · Esc schließen</span>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

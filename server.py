@@ -555,6 +555,41 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": str(exc)})
             return
 
+        if self.path == "/api/fs/save-file":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 120 * 1024 * 1024:
+                    self._send_json(400, {"ok": False, "error": "Ungültige Dateigröße."})
+                    return
+                parsed_url = urllib.parse.urlparse(self.path)
+                _ = parsed_url
+                target_dir_str = urllib.parse.unquote(self.headers.get("X-Target-Dir", "")).strip()
+                rel_str = urllib.parse.unquote(self.headers.get("X-Relative-Path", "")).strip()
+                if not target_dir_str or not rel_str:
+                    self._send_json(400, {"ok": False, "error": "Zielordner oder Dateiname fehlt."})
+                    return
+                target_dir = Path(target_dir_str)
+                rel = _sanitize_rel_path(rel_str)
+                if not target_dir.is_dir() or not _is_path_allowed(target_dir) or rel is None:
+                    self._send_json(403, {"ok": False, "error": "Zielordner ungültig oder nicht freigegeben."})
+                    return
+                data = self.rfile.read(length)
+                dst = target_dir / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                final_dst = dst
+                if final_dst.exists():
+                    stem, suf = final_dst.stem, final_dst.suffix
+                    idx = 2
+                    while final_dst.exists():
+                        final_dst = final_dst.with_name(f"{stem}_{idx}{suf}")
+                        idx += 1
+                final_dst.write_bytes(data)
+                _register_allowed_file(final_dst)
+                self._send_json(200, {"ok": True, "targetPath": str(final_dst)})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
         if self.path == "/api/fs/undo-rename":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
