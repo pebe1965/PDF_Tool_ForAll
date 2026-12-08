@@ -89,6 +89,8 @@ import {
 } from '../lib/aiTemplateGenerator';
 import { TextArtModal } from './TextArtModal';
 import { SaveDocumentModal } from './SaveDocumentModal';
+import { WorkspaceQuickFiles } from './WorkspaceQuickFiles';
+import { saveBlobToWorkspaceFolder } from '../lib/workspaceFolders';
 import { GeminiAiModal } from './GeminiAiModal';
 import { TextSearchRedactModal } from './TextSearchRedactModal';
 import type { TextMatch } from '../lib/pdfTextSearch';
@@ -123,6 +125,7 @@ import {
 } from '../lib/pdfEngine';
 import {
   saveWorkspaceDraft,
+  buildProjectFileBlob,
   loadWorkspaceDraft,
   clearWorkspaceDraft,
   exportProjectFile,
@@ -1799,8 +1802,8 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     if (selectedAnnId === id) setSelectedAnnId(null);
   };
 
-  // Export & Save final PDF (with custom name & optional native Save-As file picker)
-  const handleExport = async (customTitle?: string, useFilePicker: boolean = false) => {
+  // Export & Save final PDF (with custom name, optional Save-As picker, or direct Desktop target folder)
+  const handleExport = async (customTitle?: string, useFilePicker: boolean = false, targetDir?: string) => {
     if (!pdfBytes) return;
     const effectiveTitle = (customTitle ?? documentTitle).trim().replace(/\.pdf$/i, '') || 'Dokument_bearbeitet';
     setDocumentTitle(effectiveTitle);
@@ -1808,9 +1811,16 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
 
     try {
       const modifiedBytes = await applyAnnotationsToPdf(pdfBytes, annotations, pageBackgrounds);
-      const saved = await downloadPdf(modifiedBytes, `${effectiveTitle}.pdf`, useFilePicker);
-      if (saved) {
+      if (targetDir) {
+        const pdfBlob = new Blob([modifiedBytes as unknown as BlobPart], { type: 'application/pdf' });
+        const savedPath = await saveBlobToWorkspaceFolder(targetDir, `${effectiveTitle}.pdf`, pdfBlob);
         setIsSaveModalOpen(false);
+        alert(`PDF erfolgreich gespeichert:\n${savedPath}`);
+      } else {
+        const saved = await downloadPdf(modifiedBytes, `${effectiveTitle}.pdf`, useFilePicker);
+        if (saved) {
+          setIsSaveModalOpen(false);
+        }
       }
     } catch (err: any) {
       console.error('Export error:', err);
@@ -1846,11 +1856,29 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     return () => window.removeEventListener('app-request-print', handleAppRequestPrint);
   }, [pdfBytes, annotations, pageBackgrounds]);
 
-  // Save editable .pdftool project file
-  const handleExportProject = async (customTitle?: string, useFilePicker: boolean = false) => {
+  // Save editable .pdftool project file (optional direct Desktop target folder)
+  const handleExportProject = async (customTitle?: string, useFilePicker: boolean = false, targetDir?: string) => {
     if (!pdfBytes) return;
     const effectiveTitle = (customTitle ?? documentTitle).trim().replace(/\.(pdf|pdftool)$/i, '') || 'Projekt';
     setDocumentTitle(effectiveTitle);
+    if (targetDir) {
+      try {
+        const projBlob = buildProjectFileBlob(
+          pdfBytes,
+          annotations,
+          file?.name || 'Dokument.pdf',
+          effectiveTitle,
+          currentPage,
+          pageBackgrounds
+        );
+        const savedPath = await saveBlobToWorkspaceFolder(targetDir, `${effectiveTitle}.pdftool`, projBlob);
+        setIsSaveModalOpen(false);
+        alert(`Projektdatei erfolgreich gespeichert:\n${savedPath}`);
+      } catch (err: any) {
+        alert(`Fehler beim Speichern der Projektdatei: ${err?.message || err}`);
+      }
+      return;
+    }
     const saved = await exportProjectFile(
       pdfBytes,
       annotations,
@@ -2489,6 +2517,13 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 </button>
               )}
             </div>
+
+            {/* Arbeitsordner-Schnellzugriff (nur Desktop-App wenn Ordner eingerichtet sind) */}
+            <WorkspaceQuickFiles
+              onOpenFile={(pickedFile) => {
+                void handleFileChange(pickedFile);
+              }}
+            />
           </div>
         </div>
       ) : !file ? (

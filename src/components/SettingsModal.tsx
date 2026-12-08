@@ -15,7 +15,20 @@ import {
   Cpu,
   Laptop,
   Check,
+  FolderOpen,
+  FolderPlus,
+  Trash2,
 } from 'lucide-react';
+import {
+  EMPTY_WORKSPACE_FOLDERS,
+  fetchWorkspaceFolders,
+  initWorkspaceSubfolders,
+  openFolderInSystem,
+  pickFolderNative,
+  saveWorkspaceFolders,
+  WorkspaceFolderKey,
+  WorkspaceFolders,
+} from '../lib/workspaceFolders';
 import {
   APP_VERSION,
   GITHUB_REPO,
@@ -32,15 +45,39 @@ import { checkForGitHubUpdate, UpdateInfo } from '../lib/updateService';
 interface SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
-  initialTab?: 'updates' | 'ai' | 'about';
+  initialTab?: 'updates' | 'folders' | 'ai' | 'about';
 }
+
+const FOLDER_FIELDS: {
+  key: Exclude<WorkspaceFolderKey, 'baseDir'>;
+  group: string;
+  label: string;
+  hint: string;
+}[] = [
+  { key: 'documentsSource', group: 'Dokumente (PDF)', label: 'Quelle (Eingang)', hint: 'PDFs auf Startseite schnell öffnen' },
+  { key: 'documentsTarget', group: 'Dokumente (PDF)', label: 'Ziel (Fertig)', hint: '1-Klick-Speichern für fertige PDFs' },
+  { key: 'projectsDir', group: 'Toolbox-Projekte (.pdftool)', label: 'Projekt-Ordner (Quelle & Ziel)', hint: 'Bearbeitbare .pdftool-Dateien öffnen & sichern' },
+  { key: 'signaturesSource', group: 'E-Mail-Signaturen', label: 'Logos & Bilder (Quelle)', hint: 'Firmenlogos direkt in Signaturen laden' },
+  { key: 'signaturesTarget', group: 'E-Mail-Signaturen', label: 'Signaturen-Export (Ziel)', hint: 'HTML, .eml & Backups direkt speichern' },
+  { key: 'imagesSource', group: 'Bilder', label: 'Bilder-Quelle (Eingang)', hint: 'Für Stapel-Umbenennen & Komprimieren' },
+  { key: 'imagesTarget', group: 'Bilder', label: 'Bilder-Ziel (Fertig)', hint: 'Vorausgewählter Zielordner für Bilder' },
+  { key: 'videosSource', group: 'Videos', label: 'Videos-Quelle (Eingang)', hint: 'Videos schnell zum Komprimieren laden' },
+  { key: 'videosTarget', group: 'Videos', label: 'Videos-Ziel (Fertig)', hint: 'Vorausgewählter Zielordner für Videos' },
+];
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   isOpen,
   onClose,
   initialTab = 'updates',
 }) => {
-  const [activeTab, setActiveTab] = useState<'updates' | 'ai' | 'about'>(initialTab);
+  const [activeTab, setActiveTab] = useState<'updates' | 'folders' | 'ai' | 'about'>(initialTab);
+
+  // Arbeitsordner-States
+  const [foldersDesktop, setFoldersDesktop] = useState(false);
+  const [folders, setFolders] = useState<WorkspaceFolders>(EMPTY_WORKSPACE_FOLDERS);
+  const [foldersExists, setFoldersExists] = useState<Record<string, boolean>>({});
+  const [foldersBusy, setFoldersBusy] = useState(false);
+  const [foldersMsg, setFoldersMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Update check states
   const [checking, setChecking] = useState(false);
@@ -81,8 +118,79 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       if (!updateInfo) {
         handleCheckUpdates();
       }
+
+      // Arbeitsordner laden
+      setFoldersMsg(null);
+      fetchWorkspaceFolders().then((res) => {
+        setFoldersDesktop(res.desktop);
+        setFolders(res.folders);
+        setFoldersExists(res.exists);
+      });
     }
   }, [isOpen, initialTab]);
+
+  const handlePickWorkspaceFolder = async (key: WorkspaceFolderKey, prompt: string) => {
+    try {
+      setFoldersMsg(null);
+      const picked = await pickFolderNative(prompt);
+      if (!picked) return;
+      const next: WorkspaceFolders = { ...folders, [key]: picked };
+      const saved = await saveWorkspaceFolders(next);
+      setFolders(saved.folders);
+      setFoldersExists(saved.exists);
+      setFoldersMsg({ ok: true, text: 'Ordner gespeichert.' });
+    } catch (err) {
+      setFoldersMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Ordner konnte nicht gespeichert werden.',
+      });
+    }
+  };
+
+  const handleClearWorkspaceFolder = async (key: WorkspaceFolderKey) => {
+    try {
+      setFoldersMsg(null);
+      const next: WorkspaceFolders = { ...folders, [key]: '' };
+      const saved = await saveWorkspaceFolders(next);
+      setFolders(saved.folders);
+      setFoldersExists(saved.exists);
+    } catch (err) {
+      setFoldersMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Fehler beim Entfernen.',
+      });
+    }
+  };
+
+  const handleInitAllSubfolders = async () => {
+    setFoldersBusy(true);
+    setFoldersMsg(null);
+    try {
+      let base = folders.baseDir;
+      if (!base) {
+        const picked = await pickFolderNative('Hauptordner für die Toolbox auswählen');
+        if (!picked) {
+          setFoldersBusy(false);
+          return;
+        }
+        base = picked;
+      }
+      const res = await initWorkspaceSubfolders(base);
+      setFolders(res.folders);
+      setFoldersExists(res.exists);
+      setFoldersMsg({
+        ok: true,
+        text: 'Alle 9 Unterordner wurden im Hauptordner angelegt und hinterlegt!',
+      });
+    } catch (err) {
+      setFoldersMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Unterordner konnten nicht angelegt werden.',
+      });
+    } finally {
+      setFoldersBusy(false);
+    }
+  };
 
   const handleCheckUpdates = async () => {
     setChecking(true);
@@ -204,6 +312,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             {updateInfo?.updateAvailable && (
               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
             )}
+          </button>
+
+          <button
+            onClick={() => setActiveTab('folders')}
+            className={`flex items-center gap-1.5 px-3 py-2 text-xs font-semibold border-b-2 transition ${
+              activeTab === 'folders'
+                ? 'border-[#0071E3] text-[#0071E3]'
+                : 'border-transparent text-gray-500 hover:text-gray-800'
+            }`}
+          >
+            <FolderOpen size={14} />
+            <span>Arbeitsordner</span>
           </button>
 
           <button
@@ -534,6 +654,161 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         Eigenen Schlüssel entfernen
                       </button>
                     )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* TAB: ARBEITSORDNER */}
+          {activeTab === 'folders' && (
+            <div className="space-y-4">
+              {!foldersDesktop ? (
+                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1.5">
+                  <div className="font-bold">Nur in der Desktop-App verfügbar</div>
+                  <p className="text-amber-800 leading-relaxed">
+                    Dauerhaft hinterlegte Quell- und Zielordner auf der Festplatte funktionieren in der
+                    Desktop-App (macOS &amp; Windows). Falls du gerade über 1-Klick-Update aktualisiert hast,
+                    beende die App einmal mit <strong>Cmd+Q</strong> und öffne sie neu.
+                  </p>
+                </div>
+              ) : (
+                <>
+                  <div className="p-4 rounded-2xl bg-sky-50/70 border border-sky-200/80 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold text-slate-900">
+                          Hauptordner &amp; automatische Struktur
+                        </h4>
+                        <p className="text-[11px] text-slate-600 mt-0.5 leading-snug">
+                          Wähle einen Hauptordner (z. B. lokal oder in iCloud Drive / OneDrive) und lege
+                          alle 9 Bereichs-Ordner mit einem Klick an. Beim Export kannst du trotzdem jederzeit
+                          manuell einen anderen Ort wählen.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <div
+                        className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-sky-200 text-[11px] font-mono text-slate-700 truncate"
+                        title={folders.baseDir || 'Noch kein Hauptordner gewählt'}
+                      >
+                        {folders.baseDir || 'Kein Hauptordner gewählt …'}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handlePickWorkspaceFolder('baseDir', 'Hauptordner für die Toolbox auswählen')}
+                        className="px-3 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                      >
+                        Wählen …
+                      </button>
+                      {folders.baseDir && (
+                        <button
+                          type="button"
+                          onClick={() => void openFolderInSystem(folders.baseDir)}
+                          className="p-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-600 cursor-pointer"
+                          title="Im Finder / Explorer öffnen"
+                        >
+                          <ExternalLink size={14} />
+                        </button>
+                      )}
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={foldersBusy}
+                      onClick={() => void handleInitAllSubfolders()}
+                      className="w-full flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-[#0071E3] hover:bg-[#0062C4] text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
+                    >
+                      <FolderPlus size={14} />
+                      <span>
+                        {foldersBusy
+                          ? 'Lege Unterordner an …'
+                          : folders.baseDir
+                            ? 'Alle 9 Unterordner im Hauptordner anlegen & zuweisen'
+                            : 'Hauptordner wählen & alle 9 Unterordner anlegen'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {foldersMsg && (
+                    <div
+                      className={`px-3 py-2 rounded-xl border text-xs flex items-center gap-2 ${
+                        foldersMsg.ok
+                          ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                          : 'bg-rose-50 border-rose-200 text-rose-800'
+                      }`}
+                    >
+                      {foldersMsg.ok ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+                      <span>{foldersMsg.text}</span>
+                    </div>
+                  )}
+
+                  {/* Einzelne Ordner individuell einstellbar */}
+                  <div className="space-y-2">
+                    {FOLDER_FIELDS.map((field) => {
+                      const val = folders[field.key];
+                      const ok = foldersExists[field.key];
+                      return (
+                        <div
+                          key={field.key}
+                          className="p-2.5 rounded-xl border border-slate-200/80 bg-slate-50/60 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="text-[11px]">
+                              <span className="font-bold text-slate-800">{field.group}</span>
+                              <span className="text-slate-400"> · </span>
+                              <span className="font-semibold text-slate-700">{field.label}</span>
+                            </div>
+                            <span className="text-[10px] text-slate-500 hidden sm:inline">{field.hint}</span>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <div
+                              className={`flex-1 min-w-0 px-2.5 py-1 rounded-lg bg-white border text-[11px] font-mono truncate ${
+                                val && !ok
+                                  ? 'border-amber-300 text-amber-800'
+                                  : 'border-slate-200 text-slate-700'
+                              }`}
+                              title={val || 'Nicht festgelegt (manuelle Wahl)'}
+                            >
+                              {val || 'Nicht festgelegt (manuelle Wahl)'}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handlePickWorkspaceFolder(
+                                  field.key,
+                                  `${field.group} – ${field.label} auswählen`,
+                                )
+                              }
+                              className="px-2.5 py-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-[11px] font-semibold text-slate-700 cursor-pointer shrink-0"
+                            >
+                              Wählen
+                            </button>
+                            {val && ok && (
+                              <button
+                                type="button"
+                                onClick={() => void openFolderInSystem(val)}
+                                className="p-1 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-slate-500 cursor-pointer shrink-0"
+                                title="Ordner öffnen"
+                              >
+                                <ExternalLink size={12} />
+                              </button>
+                            )}
+                            {val && (
+                              <button
+                                type="button"
+                                onClick={() => void handleClearWorkspaceFolder(field.key)}
+                                className="p-1 rounded-lg bg-white hover:bg-rose-50 border border-slate-200 text-slate-400 hover:text-rose-600 cursor-pointer shrink-0"
+                                title="Ordner entfernen"
+                              >
+                                <Trash2 size={12} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </>
               )}

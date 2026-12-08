@@ -28,8 +28,8 @@
       "description": "3-Schritt-Assistent mit 6 Vorlagen, frei platzierbarem Logo (links, rechts, oben, unten), sortierbaren Daten, 1-Klick-Start für Apple Mail und Anleitungen für Outlook, Gmail, Thunderbird, IONOS, Strato, Hetzner und Dogado."
     },
     {
-      "module": "Speichern, Drucken & Updates",
-      "description": "Dokumente direkt drucken, automatische Zwischenspeicherung, Speichern-Dialog mit Ordnerwahl, bearbeitbare .pdftool-Projektdateien öffnen und 1-Klick-Updates."
+      "module": "Arbeitsordner, Speichern & Updates",
+      "description": "Feste Arbeitsordner (Quelle & Ziel) für PDFs, .pdftool-Projekte, Signaturen, Bilder und Videos per 1-Klick anlegen, Schnellzugriff beim Start, direktes Speichern & Drucken, Zwischenspeicherung und 1-Klick-Updates."
     },
     {
       "module": "KI über dein Konto",

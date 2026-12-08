@@ -37,6 +37,95 @@ VIDEO_EXTENSIONS = {
 }
 
 MEDIA_EXTENSIONS = IMAGE_EXTENSIONS | VIDEO_EXTENSIONS
+DOCUMENT_EXTENSIONS = {".pdf", ".pdftool", ".xml"}
+PROJECT_EXTENSIONS = {".pdftool"}
+
+FOLDERS_CONFIG_PATH = Path.home() / ".toolbox_folders.json"
+
+WORKSPACE_SUBFOLDERS = {
+    "documentsSource": "01_Dokumente_Eingang",
+    "documentsTarget": "02_Dokumente_Fertig",
+    "projectsDir": "03_Projekte_pdftool",
+    "signaturesSource": "04_Signaturen_Logos",
+    "signaturesTarget": "05_Signaturen_Export",
+    "imagesSource": "06_Bilder_Eingang",
+    "imagesTarget": "07_Bilder_Fertig",
+    "videosSource": "08_Videos_Eingang",
+    "videosTarget": "09_Videos_Fertig",
+}
+
+ALL_FOLDER_KEYS = ("baseDir",) + tuple(WORKSPACE_SUBFOLDERS.keys())
+
+
+def _load_workspace_folders() -> dict[str, str]:
+    result = {k: "" for k in ALL_FOLDER_KEYS}
+    try:
+        if FOLDERS_CONFIG_PATH.is_file():
+            raw = json.loads(FOLDERS_CONFIG_PATH.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                for k in ALL_FOLDER_KEYS:
+                    val = str(raw.get(k, "") or "").strip()
+                    result[k] = val
+                    if val:
+                        p = Path(val)
+                        if p.is_dir():
+                            _register_allowed_dir(p)
+    except Exception:
+        pass
+    return result
+
+
+def _save_workspace_folders(folders: dict[str, str]) -> dict[str, str]:
+    clean = {k: str(folders.get(k, "") or "").strip() for k in ALL_FOLDER_KEYS}
+    FOLDERS_CONFIG_PATH.write_text(json.dumps(clean, indent=2, ensure_ascii=False), encoding="utf-8")
+    for k, val in clean.items():
+        if val:
+            p = Path(val)
+            if p.is_dir():
+                _register_allowed_dir(p)
+    return clean
+
+
+def _folder_exists_map(folders: dict[str, str]) -> dict[str, bool]:
+    return {k: bool(v and Path(v).is_dir()) for k, v in folders.items()}
+
+
+def _list_files_by_category(folder: Path, category: str = "all", limit: int = 200) -> list[dict]:
+    ext_map = {
+        "documents": DOCUMENT_EXTENSIONS,
+        "projects": PROJECT_EXTENSIONS,
+        "images": IMAGE_EXTENSIONS,
+        "videos": VIDEO_EXTENSIONS,
+        "media": MEDIA_EXTENSIONS,
+    }
+    allowed_exts = ext_map.get(category)
+    items = []
+    try:
+        for p in folder.iterdir():
+            try:
+                if not p.is_file() or p.name.startswith("."):
+                    continue
+                ext = p.suffix.lower()
+                if allowed_exts is not None and ext not in allowed_exts:
+                    continue
+                stat = p.stat()
+                resolved = _register_allowed_file(p)
+                items.append({
+                    "path": resolved,
+                    "name": p.name,
+                    "dir": str(p.parent),
+                    "ext": ext,
+                    "size": stat.st_size,
+                    "lastModified": int(stat.st_mtime * 1000),
+                    "mediaType": "video" if ext in VIDEO_EXTENSIONS else ("image" if ext in IMAGE_EXTENSIONS else "document"),
+                })
+            except OSError:
+                continue
+    except OSError:
+        return []
+    # Neueste Dateien zuerst
+    items.sort(key=lambda x: x["lastModified"], reverse=True)
+    return items[:max(1, min(limit, 500))]
 
 
 def _find_ffmpeg() -> str | None:
@@ -565,6 +654,100 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": str(exc)})
             return
 
+        if self.path == "/api/fs/folders":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                incoming = payload.get("folders", payload)
+                if not isinstance(incoming, dict):
+                    self._send_json(400, {"ok": False, "error": "Ungültige Ordner-Daten."})
+                    return
+                saved = _save_workspace_folders(incoming)
+                self._send_json(200, {
+                    "ok": True,
+                    "folders": saved,
+                    "exists": _folder_exists_map(saved),
+                })
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/fs/init-folders":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                base_str = str(payload.get("baseDir", "")).strip()
+                if not base_str:
+                    self._send_json(400, {"ok": False, "error": "Kein Hauptordner angegeben."})
+                    return
+                base = Path(base_str)
+                if not base.is_dir():
+                    self._send_json(400, {"ok": False, "error": "Der Hauptordner existiert nicht."})
+                    return
+                if not _is_path_allowed(base):
+                    # Nur zulassen, wenn vorher über nativen Picker gewählt oder bereits konfiguriert
+                    current = _load_workspace_folders()
+                    if str(base.resolve()) != (str(Path(current["baseDir"]).resolve()) if current.get("baseDir") else ""):
+                        self._send_json(403, {"ok": False, "error": "Hauptordner nicht freigegeben. Bitte über 'Wählen' auswählen."})
+                        return
+
+                _register_allowed_dir(base)
+                new_folders = {"baseDir": str(base.resolve())}
+                for key, sub_name in WORKSPACE_SUBFOLDERS.items():
+                    sub_path = base / sub_name
+                    sub_path.mkdir(parents=True, exist_ok=True)
+                    resolved = _register_allowed_dir(sub_path)
+                    new_folders[key] = resolved
+                saved = _save_workspace_folders(new_folders)
+                self._send_json(200, {
+                    "ok": True,
+                    "folders": saved,
+                    "exists": _folder_exists_map(saved),
+                })
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/fs/list-files":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                folder_str = str(payload.get("path", "")).strip()
+                category = str(payload.get("category", "all")).strip()
+                limit = int(payload.get("limit", 200))
+                folder = Path(folder_str)
+                if not folder_str or not folder.is_dir():
+                    self._send_json(400, {"ok": False, "error": "Ordner nicht gefunden."})
+                    return
+                if not _is_path_allowed(folder):
+                    self._send_json(403, {"ok": False, "error": "Zugriff auf diesen Ordner nicht freigegeben."})
+                    return
+                files = _list_files_by_category(folder, category=category, limit=limit)
+                self._send_json(200, {"ok": True, "files": files})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/fs/open-folder":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                folder_str = str(payload.get("path", "")).strip()
+                folder = Path(folder_str)
+                if not folder_str or not folder.is_dir() or not _is_path_allowed(folder):
+                    self._send_json(403, {"ok": False, "error": "Ordner nicht gefunden oder nicht freigegeben."})
+                    return
+                if sys.platform == "darwin":
+                    subprocess.Popen(["open", str(folder)])
+                elif sys.platform == "win32":
+                    os.startfile(str(folder))  # type: ignore[attr-defined]
+                else:
+                    subprocess.Popen(["xdg-open", str(folder)])
+                self._send_json(200, {"ok": True})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
         if self.path == "/api/fs/pick-folder":
             try:
                 length = int(self.headers.get("Content-Length", "0"))
@@ -979,6 +1162,15 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/fs/folders":
+            folders = _load_workspace_folders()
+            self._send_json(200, {
+                "ok": True,
+                "folders": folders,
+                "exists": _folder_exists_map(folders),
+            })
+            return
+
         if parsed.path == "/api/fs/capabilities":
             self._send_json(200, {
                 "ok": True,
@@ -1021,6 +1213,9 @@ def main():
         print("❌ Das 'dist'-Verzeichnis wurde nicht gefunden.")
         print("Bitte führe zuerst './start.sh' oder 'npm run build' aus.")
         sys.exit(1)
+
+    # Gespeicherte Arbeitsordner beim Start in die Allowlist laden
+    _load_workspace_folders()
 
     port = find_free_port()
     url = f"http://localhost:{port}"

@@ -111,15 +111,14 @@ function base64ToArrayBuffer(base64: string): ArrayBuffer {
   return bytes.buffer;
 }
 
-export async function exportProjectFile(
+export function buildProjectFileBlob(
   pdfBytes: ArrayBuffer,
   annotations: Annotation[],
   fileName: string,
   documentTitle: string,
   currentPage: number,
-  useFilePicker: boolean = false,
   pageBackgrounds?: PageBackgrounds
-): Promise<boolean> {
+): Blob {
   const payload: ProjectFilePayload = {
     format: 'PDF_TOOL_FORALL_PROJECT_V1',
     version: '1.4.0',
@@ -131,9 +130,26 @@ export async function exportProjectFile(
     annotations,
     pageBackgrounds,
   };
+  return new Blob([JSON.stringify(payload)], { type: 'application/json' });
+}
 
-  const jsonStr = JSON.stringify(payload);
-  const blob = new Blob([jsonStr], { type: 'application/json' });
+export async function exportProjectFile(
+  pdfBytes: ArrayBuffer,
+  annotations: Annotation[],
+  fileName: string,
+  documentTitle: string,
+  currentPage: number,
+  useFilePicker: boolean = false,
+  pageBackgrounds?: PageBackgrounds
+): Promise<boolean> {
+  const blob = buildProjectFileBlob(
+    pdfBytes,
+    annotations,
+    fileName,
+    documentTitle,
+    currentPage,
+    pageBackgrounds
+  );
   const cleanTitle = documentTitle.trim().replace(/\.(pdf|pdftool)$/i, '') || 'Projekt';
   const finalName = `${cleanTitle}.pdftool`;
 

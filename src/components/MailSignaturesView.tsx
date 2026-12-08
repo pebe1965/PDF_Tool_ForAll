@@ -20,6 +20,16 @@ import type {
   SignatureLibrary, SignatureProject, SignatureTextStyle, SignatureTextTarget, SpacingStyle, VerticalAlign,
 } from '../lib/mailSignatures';
 import type { TextArtAnnotation } from '../types/pdf';
+import {
+  folderBaseName,
+  listFolderFiles,
+  openFolderInSystem,
+  pickFolderNative,
+  readLocalFileAsFile,
+  saveBlobToWorkspaceFolder,
+  useWorkspaceFolders,
+  WorkspaceFileEntry,
+} from '../lib/workspaceFolders';
 
 const inputClass = 'w-full rounded-lg border border-gray-200 bg-[#F5F5F7] px-2.5 py-2 text-xs font-medium text-gray-900 focus:border-[#0071E3] focus:bg-white focus:outline-none';
 const pillClass = 'inline-flex items-center gap-1.5 rounded-xl bg-[#F5F5F7] px-2.5 py-1.5 text-xs font-semibold text-[#1D1D1F] transition hover:bg-gray-200 disabled:opacity-40';
@@ -403,6 +413,8 @@ export function MailSignaturesView() {
   const [newMenuOpen, setNewMenuOpen] = useState(false);
   const [textArtOpen, setTextArtOpen] = useState(false);
   const [textArtBefore, setTextArtBefore] = useState<SignatureBlock | null>();
+  const { desktop: wsDesktop, folders: wsFolders, exists: wsExists } = useWorkspaceFolders();
+  const [wsLogoFiles, setWsLogoFiles] = useState<WorkspaceFileEntry[]>([]);
   const libraryRef = useRef<SignatureLibrary>();
   const history = useRef<History>({ past: [], future: [], time: 0 });
   const importInput = useRef<HTMLInputElement>(null);
@@ -449,6 +461,16 @@ export function MailSignaturesView() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   });
+
+  useEffect(() => {
+    if (!wsDesktop || !wsFolders.signaturesSource || !wsExists.signaturesSource) {
+      setWsLogoFiles([]);
+      return;
+    }
+    listFolderFiles(wsFolders.signaturesSource, 'images', 40)
+      .then(setWsLogoFiles)
+      .catch(() => setWsLogoFiles([]));
+  }, [wsDesktop, wsFolders.signaturesSource, wsExists.signaturesSource]);
 
   const project = library?.projects.find(item => item.id === library.activeId);
   if (!library || !project) return <p className="p-6">Signaturen werden geladen …</p>;
@@ -1360,6 +1382,47 @@ export function MailSignaturesView() {
                   </button>
                 </div>
 
+                {/* Logos direkt aus dem konfigurierten Signaturen-Quellordner */}
+                {wsLogoFiles.length > 0 && (
+                  <div className="rounded-2xl border border-amber-200/80 bg-amber-50/40 p-2.5 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-amber-800">
+                      <span>Logos aus „{folderBaseName(wsFolders.signaturesSource)}“</span>
+                      <button
+                        type="button"
+                        onClick={() => void openFolderInSystem(wsFolders.signaturesSource)}
+                        className="text-amber-700 hover:underline inline-flex items-center gap-0.5 cursor-pointer font-semibold normal-case"
+                      >
+                        Ordner <ExternalLink size={10} />
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {wsLogoFiles.slice(0, 12).map((entry) => (
+                        <button
+                          key={entry.path}
+                          type="button"
+                          onClick={async () => {
+                            try {
+                              const file = await readLocalFileAsFile(entry);
+                              await addImage(file);
+                            } catch (err) {
+                              setStatus(err instanceof Error ? err.message : 'Logo konnte nicht geladen werden.');
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white hover:bg-amber-100/60 border border-amber-200 text-[11px] font-medium text-slate-700 hover:text-amber-950 transition cursor-pointer max-w-[170px]"
+                          title={entry.name}
+                        >
+                          <img
+                            src={`/api/fs/read-file?path=${encodeURIComponent(entry.path)}`}
+                            alt=""
+                            className="w-4 h-4 rounded object-cover shrink-0 bg-slate-100"
+                          />
+                          <span className="truncate">{entry.name}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {/* Angaben */}
                 <div className="space-y-2.5 border-t border-slate-100 pt-4">
                   <div className={sectionTitle}>Deine Angaben</div>
@@ -1685,6 +1748,69 @@ export function MailSignaturesView() {
                         {copiedFlag === 'formatted' ? <CheckCircle2 size={15} /> : <Copy size={15} />}
                         <span>{copiedFlag === 'formatted' ? 'In Zwischenablage kopiert!' : 'Signatur formatiert kopieren'}</span>
                       </button>
+                    )}
+
+                    {wsDesktop && (
+                      <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-2.5 space-y-1.5">
+                        {wsFolders.signaturesTarget && wsExists.signaturesTarget && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const htmlBlob = new Blob(
+                                  [`<!doctype html><html lang="de"><meta charset="utf-8"><title>Signatur</title><body>${output.html}</body></html>`],
+                                  { type: 'text/html;charset=utf-8' },
+                                );
+                                const savedPath = await saveBlobToWorkspaceFolder(
+                                  wsFolders.signaturesTarget,
+                                  `${fileName}.html`,
+                                  htmlBlob,
+                                );
+                                setStatus(`✓ Signatur gespeichert in: ${savedPath}`);
+                              } catch (err) {
+                                setStatus(err instanceof Error ? err.message : 'Speichern fehlgeschlagen.');
+                              }
+                            }}
+                            className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 px-3 py-2 text-xs font-semibold text-white transition cursor-pointer"
+                          >
+                            <FolderOpen size={14} />
+                            <span className="truncate">
+                              HTML in „{folderBaseName(wsFolders.signaturesTarget)}“ speichern
+                            </span>
+                          </button>
+                        )}
+                        <div className="flex items-center justify-between gap-2 px-0.5 text-[11px]">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              try {
+                                const picked = await pickFolderNative('Zielordner für die HTML-Signatur wählen');
+                                if (!picked) return;
+                                const htmlBlob = new Blob(
+                                  [`<!doctype html><html lang="de"><meta charset="utf-8"><title>Signatur</title><body>${output.html}</body></html>`],
+                                  { type: 'text/html;charset=utf-8' },
+                                );
+                                const savedPath = await saveBlobToWorkspaceFolder(picked, `${fileName}.html`, htmlBlob);
+                                setStatus(`✓ Signatur gespeichert in: ${savedPath}`);
+                              } catch (err) {
+                                setStatus(err instanceof Error ? err.message : 'Speichern fehlgeschlagen.');
+                              }
+                            }}
+                            className="font-semibold text-amber-800 hover:underline cursor-pointer"
+                          >
+                            HTML in anderen Ordner speichern …
+                          </button>
+                          {wsFolders.signaturesTarget && wsExists.signaturesTarget && (
+                            <button
+                              type="button"
+                              onClick={() => void openFolderInSystem(wsFolders.signaturesTarget)}
+                              className="inline-flex items-center gap-0.5 text-slate-500 hover:text-slate-800 cursor-pointer"
+                            >
+                              Ordner <ExternalLink size={10} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
                     )}
 
                     {client === 'mobile' && (

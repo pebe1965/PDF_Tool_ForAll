@@ -67,6 +67,7 @@ import {
   TOKEN_CATALOG,
 } from '../lib/batchRename';
 import { formatBytes, isSupportedImageFile, saveBlob } from '../lib/imageEngine';
+import { folderBaseName, useWorkspaceFolders } from '../lib/workspaceFolders';
 
 type OutputMode = 'rename' | 'copy' | 'move' | 'zip' | 'browser_dir';
 
@@ -147,6 +148,7 @@ async function createThumbnailUrl(blob: Blob): Promise<{ url?: string; width?: n
 
 export const ImageBatchRenameView: React.FC = () => {
   const [desktopAvailable, setDesktopAvailable] = useState(false);
+  const { folders: wsFolders, exists: wsExists } = useWorkspaceFolders();
   const [items, setItems] = useState<BatchImageItem[]>([]);
   const [schema, setSchema] = useState<RenameSchemaConfig>(() => {
     const saved = loadSavedRules();
@@ -216,6 +218,33 @@ export const ImageBatchRenameView: React.FC = () => {
   useEffect(() => {
     saveRulesToStorage(schema.rules, schema.ruleMatchMode, schema.ruleFallbackText);
   }, [schema.rules, schema.ruleMatchMode, schema.ruleFallbackText]);
+
+  // Konfigurierten Bilder-Zielordner vorbelegen (manuelle Wahl bleibt jederzeit möglich)
+  useEffect(() => {
+    if (!targetDir && wsFolders.imagesTarget && wsExists.imagesTarget) {
+      setTargetDir(wsFolders.imagesTarget);
+    }
+  }, [wsFolders.imagesTarget, wsExists.imagesTarget, targetDir]);
+
+  const handleLoadFromImagesSource = async () => {
+    if (!wsFolders.imagesSource) return;
+    try {
+      setStatusMessage(null);
+      const listResp = await fetch('/api/fs/list-images', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: wsFolders.imagesSource, recursive: includeSubfolders }),
+      });
+      const listData = await listResp.json();
+      if (!listData.ok) throw new Error(listData.error || 'Quellordner konnte nicht gelesen werden.');
+      await ingestDesktopFiles(listData.files || []);
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Fehler beim Laden aus dem Bilder-Eingang.',
+      });
+    }
+  };
 
   // Thumbnail-URLs beim Unmount freigeben
   useEffect(() => {
@@ -987,25 +1016,41 @@ export const ImageBatchRenameView: React.FC = () => {
           </div>
 
           {desktopAvailable ? (
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={handleDesktopPickFolder}
-                disabled={Boolean(loadingText)}
-                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
-              >
-                <FolderOpen size={14} />
-                Ordner öffnen
-              </button>
-              <button
-                type="button"
-                onClick={handleDesktopPickFiles}
-                disabled={Boolean(loadingText)}
-                className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-              >
-                <Upload size={14} />
-                Bilder wählen
-              </button>
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleDesktopPickFolder}
+                  disabled={Boolean(loadingText)}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
+                >
+                  <FolderOpen size={14} />
+                  Ordner öffnen
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDesktopPickFiles}
+                  disabled={Boolean(loadingText)}
+                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                >
+                  <Upload size={14} />
+                  Bilder wählen
+                </button>
+              </div>
+              {wsFolders.imagesSource && wsExists.imagesSource && (
+                <button
+                  type="button"
+                  onClick={() => void handleLoadFromImagesSource()}
+                  disabled={Boolean(loadingText)}
+                  className="w-full flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                  title={wsFolders.imagesSource}
+                >
+                  <FolderOpen size={13} />
+                  <span className="truncate">
+                    Aus „{folderBaseName(wsFolders.imagesSource)}“ laden
+                  </span>
+                </button>
+              )}
             </div>
           ) : (
             <button

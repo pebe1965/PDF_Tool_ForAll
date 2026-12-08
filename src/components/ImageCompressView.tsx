@@ -47,6 +47,7 @@ import {
 } from '../lib/mediaCompress';
 import { createStoreZipBlob } from '../lib/batchRename';
 import { formatBytes, saveBlob } from '../lib/imageEngine';
+import { folderBaseName, useWorkspaceFolders } from '../lib/workspaceFolders';
 
 type CompressOutputMode = 'preview_zip' | 'desktop_dir' | 'browser_dir';
 
@@ -62,6 +63,7 @@ interface DesktopMediaMeta {
 export const ImageCompressView: React.FC = () => {
   const [desktopAvailable, setDesktopAvailable] = useState(false);
   const [ffmpegAvailable, setFfmpegAvailable] = useState(false);
+  const { folders: wsFolders, exists: wsExists } = useWorkspaceFolders();
   const [includeSubfolders, setIncludeSubfolders] = useState(false);
 
   const [items, setItems] = useState<MediaCompressItem[]>([]);
@@ -108,6 +110,39 @@ export const ImageCompressView: React.FC = () => {
   useEffect(() => {
     void checkCapabilities();
   }, [checkCapabilities]);
+
+  // Konfigurierten Zielordner vorbelegen (manuelle Wahl bleibt jederzeit möglich)
+  useEffect(() => {
+    if (!targetDir) {
+      if (wsFolders.imagesTarget && wsExists.imagesTarget) {
+        setTargetDir(wsFolders.imagesTarget);
+      } else if (wsFolders.videosTarget && wsExists.videosTarget) {
+        setTargetDir(wsFolders.videosTarget);
+      }
+    }
+  }, [wsFolders.imagesTarget, wsExists.imagesTarget, wsFolders.videosTarget, wsExists.videosTarget, targetDir]);
+
+  const handleLoadFromWorkspaceMedia = async (folderPath: string, targetFallback?: string) => {
+    try {
+      setStatusMessage(null);
+      const listResp = await fetch('/api/fs/list-media', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: folderPath, recursive: includeSubfolders }),
+      });
+      const listData = await listResp.json();
+      if (!listData.ok) throw new Error(listData.error || 'Quellordner konnte nicht gelesen werden.');
+      await ingestDesktopFiles(listData.files || []);
+      if (targetFallback) {
+        setTargetDir(targetFallback);
+      }
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: err instanceof Error ? err.message : 'Fehler beim Laden aus dem Arbeitsordner.',
+      });
+    }
+  };
 
   useEffect(() => {
     return () => {
@@ -656,25 +691,67 @@ export const ImageCompressView: React.FC = () => {
             </div>
 
             {desktopAvailable ? (
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleDesktopPickFolder}
-                  disabled={Boolean(loadingText)}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
-                >
-                  <FolderOpen size={14} />
-                  Ordner öffnen
-                </button>
-                <button
-                  type="button"
-                  onClick={handleDesktopPickMedia}
-                  disabled={Boolean(loadingText)}
-                  className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
-                >
-                  <Upload size={14} />
-                  Dateien wählen
-                </button>
+              <div className="space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={handleDesktopPickFolder}
+                    disabled={Boolean(loadingText)}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer disabled:opacity-50"
+                  >
+                    <FolderOpen size={14} />
+                    Ordner öffnen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDesktopPickMedia}
+                    disabled={Boolean(loadingText)}
+                    className="flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-slate-100 text-slate-800 border border-slate-200 text-xs font-semibold transition cursor-pointer disabled:opacity-50"
+                  >
+                    <Upload size={14} />
+                    Dateien wählen
+                  </button>
+                </div>
+
+                {((wsFolders.imagesSource && wsExists.imagesSource) ||
+                  (wsFolders.videosSource && wsExists.videosSource)) && (
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {wsFolders.imagesSource && wsExists.imagesSource && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleLoadFromWorkspaceMedia(
+                            wsFolders.imagesSource,
+                            wsExists.imagesTarget ? wsFolders.imagesTarget : undefined,
+                          )
+                        }
+                        disabled={Boolean(loadingText)}
+                        className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 border border-sky-200 text-sky-800 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                        title={wsFolders.imagesSource}
+                      >
+                        <ImageIcon size={12} />
+                        <span className="truncate">Bilder-Eingang</span>
+                      </button>
+                    )}
+                    {wsFolders.videosSource && wsExists.videosSource && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleLoadFromWorkspaceMedia(
+                            wsFolders.videosSource,
+                            wsExists.videosTarget ? wsFolders.videosTarget : undefined,
+                          )
+                        }
+                        disabled={Boolean(loadingText)}
+                        className="flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[11px] font-semibold transition cursor-pointer disabled:opacity-50"
+                        title={wsFolders.videosSource}
+                      >
+                        <Film size={12} />
+                        <span className="truncate">Videos-Eingang</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             ) : (
               <button
@@ -1019,20 +1096,53 @@ export const ImageCompressView: React.FC = () => {
             </div>
 
             {desktopAvailable && outputMode === 'desktop_dir' && (
-              <div className="flex items-center gap-1.5 pt-1">
-                <div
-                  className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-700 truncate font-mono"
-                  title={targetDir || 'Noch kein Zielordner gewählt'}
-                >
-                  {targetDir || 'Kein Zielordner gewählt …'}
+              <div className="space-y-1.5 pt-1">
+                <div className="flex items-center gap-1.5">
+                  <div
+                    className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-white border border-slate-200 text-[11px] text-slate-700 truncate font-mono"
+                    title={targetDir || 'Noch kein Zielordner gewählt'}
+                  >
+                    {targetDir || 'Kein Zielordner gewählt …'}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handlePickTargetDir}
+                    className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
+                  >
+                    Wählen …
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={handlePickTargetDir}
-                  className="px-2.5 py-1.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700 cursor-pointer whitespace-nowrap"
-                >
-                  Wählen …
-                </button>
+                {((wsFolders.imagesTarget && wsExists.imagesTarget) ||
+                  (wsFolders.videosTarget && wsExists.videosTarget)) && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {wsFolders.imagesTarget && wsExists.imagesTarget && (
+                      <button
+                        type="button"
+                        onClick={() => setTargetDir(wsFolders.imagesTarget)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border cursor-pointer transition ${
+                          targetDir === wsFolders.imagesTarget
+                            ? 'bg-sky-100 border-sky-300 text-sky-900'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        → {folderBaseName(wsFolders.imagesTarget)}
+                      </button>
+                    )}
+                    {wsFolders.videosTarget && wsExists.videosTarget && (
+                      <button
+                        type="button"
+                        onClick={() => setTargetDir(wsFolders.videosTarget)}
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-semibold border cursor-pointer transition ${
+                          targetDir === wsFolders.videosTarget
+                            ? 'bg-indigo-100 border-indigo-300 text-indigo-900'
+                            : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        → {folderBaseName(wsFolders.videosTarget)}
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </section>
