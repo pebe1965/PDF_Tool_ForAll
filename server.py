@@ -8,13 +8,17 @@ import os
 import re
 import sys
 import json
+import mimetypes
 import shutil
 import socket
 import subprocess
+import threading
+import uuid
 import zipfile
 import ssl
 import tempfile
 import webbrowser
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +26,158 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 BASE_DIR = Path(__file__).resolve().parent
 DIST_DIR = BASE_DIR / "dist"
 GITHUB_RELEASE_API = "https://api.github.com/repos/pebe1965/PDF_Tool_ForAll/releases/latest"
+
+IMAGE_EXTENSIONS = {
+    ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp",
+    ".heic", ".heif", ".tif", ".tiff", ".avif",
+}
+
+FS_LOCK = threading.Lock()
+ALLOWED_FS_FILES: set[str] = set()
+ALLOWED_FS_DIRS: set[str] = set()
+
+
+def _register_allowed_file(path: Path) -> str:
+    resolved = str(path.resolve())
+    with FS_LOCK:
+        ALLOWED_FS_FILES.add(resolved)
+    return resolved
+
+
+def _register_allowed_dir(path: Path) -> str:
+    resolved = str(path.resolve())
+    with FS_LOCK:
+        ALLOWED_FS_DIRS.add(resolved)
+    return resolved
+
+
+def _is_path_allowed(path: Path) -> bool:
+    resolved = str(path.resolve())
+    with FS_LOCK:
+        if resolved in ALLOWED_FS_FILES:
+            return True
+        for d in ALLOWED_FS_DIRS:
+            if resolved == d or resolved.startswith(d + os.sep):
+                return True
+    return False
+
+
+def _pick_folder_native(prompt: str = "Ordner auswählen") -> tuple[str | None, bool, str | None]:
+    """Öffnet den nativen Ordner-Auswahldialog (macOS/Windows).
+    Rückgabe: (pfad, abgebrochen, fehler)
+    """
+    safe_prompt = prompt.replace('"', '\\"')
+    try:
+        if sys.platform == "darwin":
+            script = f'POSIX path of (choose folder with prompt "{safe_prompt}")'
+            res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+            if res.returncode != 0:
+                if "-128" in (res.stderr or ""):
+                    return None, True, None
+                return None, False, (res.stderr or "Ordner-Dialog fehlgeschlagen.").strip()
+            folder = res.stdout.strip().rstrip("/")
+            if not folder:
+                return None, True, None
+            return folder, False, None
+        elif sys.platform == "win32":
+            ps_script = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$f = New-Object System.Windows.Forms.FolderBrowserDialog; "
+                f"$f.Description = '{safe_prompt}'; "
+                "if ($f.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $f.SelectedPath }"
+            )
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+                capture_output=True, text=True
+            )
+            folder = res.stdout.strip()
+            if not folder:
+                return None, True, None
+            return folder, False, None
+        return None, False, "Nativer Ordner-Dialog wird auf diesem System nicht unterstützt."
+    except Exception as exc:
+        return None, False, str(exc)
+
+
+def _pick_image_files_native(prompt: str = "Bilder auswählen") -> tuple[list[str], bool, str | None]:
+    """Öffnet den nativen Mehrfach-Dateiauswahldialog für Bilder."""
+    safe_prompt = prompt.replace('"', '\\"')
+    try:
+        if sys.platform == "darwin":
+            script = (
+                f'set chosen to choose file with prompt "{safe_prompt}" '
+                'of type {"public.image"} with multiple selections allowed\n'
+                'set out to ""\n'
+                'repeat with f in chosen\n'
+                '  set out to out & POSIX path of f & linefeed\n'
+                'end repeat\n'
+                'return out'
+            )
+            res = subprocess.run(["osascript", "-e", script], capture_output=True, text=True)
+            if res.returncode != 0:
+                if "-128" in (res.stderr or ""):
+                    return [], True, None
+                return [], False, (res.stderr or "Datei-Dialog fehlgeschlagen.").strip()
+            paths = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+            return paths, len(paths) == 0, None
+        elif sys.platform == "win32":
+            ps_script = (
+                "Add-Type -AssemblyName System.Windows.Forms; "
+                "$d = New-Object System.Windows.Forms.OpenFileDialog; "
+                "$d.Multiselect = $true; "
+                f"$d.Title = '{safe_prompt}'; "
+                "$d.Filter = 'Bilder|*.jpg;*.jpeg;*.png;*.webp;*.heic;*.heif;*.gif;*.bmp;*.tif;*.tiff;*.avif|Alle Dateien|*.*'; "
+                "if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { $d.FileNames | ForEach-Object { Write-Output $_ } }"
+            )
+            res = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+                capture_output=True, text=True
+            )
+            paths = [line.strip() for line in res.stdout.splitlines() if line.strip()]
+            return paths, len(paths) == 0, None
+        return [], False, "Nativer Datei-Dialog wird auf diesem System nicht unterstützt."
+    except Exception as exc:
+        return [], False, str(exc)
+
+
+def _list_images_in_folder(folder: Path, recursive: bool = False) -> list[dict]:
+    items = []
+    iterator = folder.rglob("*") if recursive else folder.iterdir()
+    for p in iterator:
+        try:
+            if not p.is_file():
+                continue
+            if p.name.startswith("."):
+                continue
+            if p.suffix.lower() not in IMAGE_EXTENSIONS:
+                continue
+            stat = p.stat()
+            resolved = _register_allowed_file(p)
+            items.append({
+                "path": resolved,
+                "name": p.name,
+                "dir": str(p.parent),
+                "size": stat.st_size,
+                "lastModified": int(stat.st_mtime * 1000),
+            })
+        except OSError:
+            continue
+    items.sort(key=lambda x: x["name"].lower())
+    return items
+
+
+def _sanitize_rel_path(rel: str) -> Path | None:
+    """Prüft einen relativen Zielpfad (Dateiname oder Unterordner/Dateiname) auf Sicherheit."""
+    cleaned = rel.replace("\\", "/").strip("/")
+    if not cleaned:
+        return None
+    parts = [p.strip() for p in cleaned.split("/") if p.strip()]
+    if not parts:
+        return None
+    for part in parts:
+        if part in (".", "..") or "\x00" in part:
+            return None
+    return Path(*parts)
 
 
 def make_ssl_context():
@@ -212,9 +368,274 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
                 self._send_json(500, {"ok": False, "error": str(exc)})
             return
 
+        if self.path == "/api/fs/pick-folder":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                prompt = str(payload.get("prompt", "Ordner auswählen"))
+                folder, cancelled, err = _pick_folder_native(prompt)
+                if err:
+                    self._send_json(500, {"ok": False, "error": err})
+                    return
+                if cancelled or not folder:
+                    self._send_json(200, {"ok": True, "cancelled": True})
+                    return
+                folder_path = Path(folder)
+                if not folder_path.is_dir():
+                    self._send_json(400, {"ok": False, "error": "Der gewählte Ordner existiert nicht."})
+                    return
+                resolved = _register_allowed_dir(folder_path)
+                self._send_json(200, {"ok": True, "cancelled": False, "path": resolved})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/fs/pick-files":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                prompt = str(payload.get("prompt", "Bilder auswählen"))
+                paths, cancelled, err = _pick_image_files_native(prompt)
+                if err:
+                    self._send_json(500, {"ok": False, "error": err})
+                    return
+                if cancelled or not paths:
+                    self._send_json(200, {"ok": True, "cancelled": True, "files": []})
+                    return
+                files = []
+                for raw in paths:
+                    p = Path(raw)
+                    if not p.is_file():
+                        continue
+                    stat = p.stat()
+                    resolved = _register_allowed_file(p)
+                    _register_allowed_dir(p.parent)
+                    files.append({
+                        "path": resolved,
+                        "name": p.name,
+                        "dir": str(p.parent),
+                        "size": stat.st_size,
+                        "lastModified": int(stat.st_mtime * 1000),
+                    })
+                self._send_json(200, {"ok": True, "cancelled": False, "files": files})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/fs/list-images":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                folder_str = str(payload.get("path", "")).strip()
+                recursive = bool(payload.get("recursive", False))
+                folder = Path(folder_str)
+                if not folder_str or not folder.is_dir():
+                    self._send_json(400, {"ok": False, "error": "Ordner nicht gefunden."})
+                    return
+                if not _is_path_allowed(folder):
+                    self._send_json(403, {"ok": False, "error": "Zugriff auf diesen Ordner nicht freigegeben."})
+                    return
+                files = _list_images_in_folder(folder, recursive=recursive)
+                self._send_json(200, {"ok": True, "files": files})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/fs/batch-rename":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 20 * 1024 * 1024:
+                    self._send_json(400, {"ok": False, "error": "Ungültige Anfragegröße."})
+                    return
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                mode = str(payload.get("mode", "copy"))
+                if mode not in ("rename", "copy", "move"):
+                    self._send_json(400, {"ok": False, "error": "Ungültiger Modus."})
+                    return
+                target_dir_str = str(payload.get("targetDir", "")).strip()
+                target_dir: Path | None = None
+                if mode in ("copy", "move"):
+                    if not target_dir_str:
+                        self._send_json(400, {"ok": False, "error": "Kein Zielordner angegeben."})
+                        return
+                    target_dir = Path(target_dir_str)
+                    if not target_dir.is_dir() or not _is_path_allowed(target_dir):
+                        self._send_json(403, {"ok": False, "error": "Zielordner ist ungültig oder nicht freigegeben."})
+                        return
+
+                items = payload.get("items", [])
+                if not isinstance(items, list) or not items:
+                    self._send_json(400, {"ok": False, "error": "Keine Dateien zum Verarbeiten."})
+                    return
+
+                succeeded = []
+                failed = []
+                undo_log = []
+
+                # Phase 1: Validieren und Zielpfade berechnen
+                planned: list[tuple[Path, Path, str]] = []
+                for entry in items:
+                    src_str = str(entry.get("sourcePath", "")).strip()
+                    rel_str = str(entry.get("targetRelativePath", "")).strip()
+                    src = Path(src_str)
+                    rel = _sanitize_rel_path(rel_str)
+                    if not src_str or not src.is_file() or not _is_path_allowed(src):
+                        failed.append({"sourcePath": src_str, "error": "Quelldatei nicht gefunden oder nicht freigegeben."})
+                        continue
+                    if rel is None:
+                        failed.append({"sourcePath": src_str, "error": "Ungültiger Zielname."})
+                        continue
+                    base_dir = src.parent if mode == "rename" else target_dir
+                    assert base_dir is not None
+                    dst = base_dir / rel
+                    planned.append((src, dst, rel_str))
+
+                if mode == "copy":
+                    for src, dst, _ in planned:
+                        try:
+                            dst.parent.mkdir(parents=True, exist_ok=True)
+                            final_dst = dst
+                            if final_dst.exists():
+                                stem, suf = final_dst.stem, final_dst.suffix
+                                idx = 2
+                                while final_dst.exists():
+                                    final_dst = final_dst.with_name(f"{stem}_{idx}{suf}")
+                                    idx += 1
+                            shutil.copy2(str(src), str(final_dst))
+                            _register_allowed_file(final_dst)
+                            succeeded.append({"sourcePath": str(src), "targetPath": str(final_dst)})
+                            undo_log.append({"mode": "copy", "sourcePath": str(src), "targetPath": str(final_dst)})
+                        except Exception as exc:
+                            failed.append({"sourcePath": str(src), "error": str(exc)})
+                else:
+                    # Zwei-Phasen-Umbenennung/Verschiebung (sicher bei Case-Only-Renames & Tausch)
+                    staged: list[tuple[Path, Path, Path]] = []
+                    for src, dst, _ in planned:
+                        try:
+                            if str(src) == str(dst):
+                                succeeded.append({"sourcePath": str(src), "targetPath": str(dst)})
+                                continue
+                            tmp_name = f".toolbox_tmp_{uuid.uuid4().hex[:10]}{src.suffix}"
+                            tmp_path = src.parent / tmp_name
+                            os.rename(str(src), str(tmp_path))
+                            staged.append((src, tmp_path, dst))
+                        except Exception as exc:
+                            failed.append({"sourcePath": str(src), "error": str(exc)})
+
+                    for orig_src, tmp_path, dst in staged:
+                        try:
+                            dst.parent.mkdir(parents=True, exist_ok=True)
+                            final_dst = dst
+                            if final_dst.exists():
+                                stem, suf = final_dst.stem, final_dst.suffix
+                                idx = 2
+                                while final_dst.exists():
+                                    final_dst = final_dst.with_name(f"{stem}_{idx}{suf}")
+                                    idx += 1
+                            shutil.move(str(tmp_path), str(final_dst))
+                            _register_allowed_file(final_dst)
+                            succeeded.append({"sourcePath": str(orig_src), "targetPath": str(final_dst)})
+                            undo_log.append({"mode": mode, "sourcePath": str(orig_src), "targetPath": str(final_dst)})
+                        except Exception as exc:
+                            # Rollback dieser Datei versuchen
+                            try:
+                                if tmp_path.exists() and not orig_src.exists():
+                                    os.rename(str(tmp_path), str(orig_src))
+                            except Exception:
+                                pass
+                            failed.append({"sourcePath": str(orig_src), "error": str(exc)})
+
+                self._send_json(200, {
+                    "ok": True,
+                    "succeeded": succeeded,
+                    "failed": failed,
+                    "undoLog": undo_log,
+                })
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
+        if self.path == "/api/fs/undo-rename":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                payload = json.loads(self.rfile.read(length).decode("utf-8")) if length > 0 else {}
+                undo_log = payload.get("undoLog", [])
+                if not isinstance(undo_log, list) or not undo_log:
+                    self._send_json(400, {"ok": False, "error": "Keine Rückgängig-Daten vorhanden."})
+                    return
+
+                restored = 0
+                errors = []
+                # Zwei-Phasen-Rollback für rename/move
+                staged: list[tuple[Path, Path]] = []
+                for entry in reversed(undo_log):
+                    entry_mode = entry.get("mode", "")
+                    src = Path(str(entry.get("sourcePath", "")))
+                    dst = Path(str(entry.get("targetPath", "")))
+                    if not _is_path_allowed(dst):
+                        errors.append(f"Pfad nicht freigegeben: {dst.name}")
+                        continue
+                    try:
+                        if entry_mode == "copy":
+                            if dst.is_file():
+                                dst.unlink()
+                                restored += 1
+                        else:
+                            if dst.is_file():
+                                tmp_path = dst.parent / f".toolbox_undo_{uuid.uuid4().hex[:10]}{dst.suffix}"
+                                os.rename(str(dst), str(tmp_path))
+                                staged.append((tmp_path, src))
+                    except Exception as exc:
+                        errors.append(f"{dst.name}: {exc}")
+
+                for tmp_path, orig_src in staged:
+                    try:
+                        orig_src.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.move(str(tmp_path), str(orig_src))
+                        _register_allowed_file(orig_src)
+                        restored += 1
+                    except Exception as exc:
+                        errors.append(f"{orig_src.name}: {exc}")
+
+                self._send_json(200, {"ok": True, "restored": restored, "errors": errors})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
         self._send_json(404, {"ok": False, "error": "Not found"})
 
     def do_GET(self):
+        parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/fs/capabilities":
+            self._send_json(200, {
+                "ok": True,
+                "desktop": True,
+                "platform": sys.platform,
+            })
+            return
+
+        if parsed.path == "/api/fs/read-file":
+            qs = urllib.parse.parse_qs(parsed.query)
+            file_str = (qs.get("path") or [""])[0]
+            if not file_str:
+                self._send_json(400, {"ok": False, "error": "Kein Pfad angegeben."})
+                return
+            file_path = Path(file_str)
+            if not file_path.is_file() or not _is_path_allowed(file_path):
+                self._send_json(403, {"ok": False, "error": "Datei nicht gefunden oder nicht freigegeben."})
+                return
+            try:
+                data = file_path.read_bytes()
+                ctype, _ = mimetypes.guess_type(str(file_path))
+                self.send_response(200)
+                self.send_header("Content-Type", ctype or "application/octet-stream")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
         # SPA routing: if path doesn't point to an existing file, serve index.html
         path = self.translate_path(self.path)
         if not os.path.exists(path) or os.path.isdir(path):

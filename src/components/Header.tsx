@@ -64,7 +64,7 @@ const NAV_ITEMS: {
   {
     id: 'images',
     label: 'Bilder',
-    title: 'Bilder bearbeiten & unkenntlich machen',
+    title: 'Bilder unkenntlich machen, stapelweise umbenennen & optimieren',
     icon: ImageIcon,
     dot: 'bg-rose-500',
     activeText: 'text-rose-700',

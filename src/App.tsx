@@ -5,8 +5,8 @@ import { PdfMergeView } from './components/PdfMergeView';
 import { PdfToolsView } from './components/PdfToolsView';
 import { SettingsModal } from './components/SettingsModal';
 
-const ImageEditorView = lazy(() => import('./components/ImageEditorView').then(
-  module => ({ default: module.ImageEditorView }),
+const ImagesHubView = lazy(() => import('./components/ImagesHubView').then(
+  module => ({ default: module.ImagesHubView }),
 ));
 
 const MailSignaturesView = lazy(() => import('./components/MailSignaturesView').then(
@@ -120,7 +120,7 @@ export function App() {
         {imagesVisited && (
           <div className={activeTab === 'images' ? 'absolute inset-0' : 'hidden'}>
             <Suspense fallback={<p className="p-6">Bilder-Bereich wird geladen …</p>}>
-              <ImageEditorView
+              <ImagesHubView
                 isActive={activeTab === 'images'}
                 onGoHome={() => setActiveTab('home')}
                 onSendToEditor={handleSyncToEditor}

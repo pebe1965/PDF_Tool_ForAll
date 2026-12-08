@@ -2455,7 +2455,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                       <EyeOff size={18} aria-hidden="true" />
                     </div>
                   </div>
-                  <h2 className="text-sm font-bold text-slate-900">Bilder unkenntlich machen</h2>
+                  <h2 className="text-sm font-bold text-slate-900">Bilder &amp; Stapel-Umbenennen</h2>
                   <p className="text-xs text-slate-500 mt-1.5 flex-1 leading-relaxed">
                     Gesichter, Kennzeichen oder Daten verpixeln, weichzeichnen und ohne GPS-Daten speichern.
                   </p>

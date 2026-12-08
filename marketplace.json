@@ -1,15 +1,15 @@
 {
   "slug": "pdf-tool-forall",
   "github_repo": "pebe1965/PDF_Tool_ForAll",
-  "description": "Lokale Toolbox für PDFs, Bilder und mehr: PDFs bearbeiten, unterschreiben, schwärzen, zusammenführen und komprimieren, Fotos verpixeln und ohne versteckte Fotodaten speichern – ohne Upload in eine Cloud. Dazu E-Mail-Signaturen. Läuft auch auf dem iPad im WLAN, unterwegs gibt es die kostenlose Smartphone-App unter toolbox.pberthold.com zum Scannen, Unterschreiben und Unkenntlichmachen.",
+  "description": "Lokale Toolbox für PDFs, Bilder und mehr: PDFs bearbeiten, unterschreiben, schwärzen und teilen, Fotos verpixeln oder im Stapel nach Datum und GPS-Standort umbenennen – komplett lokal ohne Cloud. Dazu E-Mail-Signaturen und die kostenlose Smartphone-App unter toolbox.pberthold.com zum Scannen, Unterschreiben und Unkenntlichmachen.",
   "integrations": [
     {
       "module": "Bearbeiten & Signieren",
       "description": "Farbcodierte Oberfläche mit echten Seitenvorschauen, 1-Klick-Stift-Modus fürs iPad (Apple Pencil, Radiergummi, Lineal, Lineaturen & Form-Erkennung), drehbaren Textfeldern, Unterschriften und WordArt."
     },
     {
-      "module": "Unkenntlich machen",
-      "description": "Fotos und PDFs verpixeln, weichzeichnen, mit Milchglas oder Farbbalken schwärzen, Bereiche drehen, Namen, IBANs oder E-Mail-Adressen im PDF suchen und auf einmal schwärzen, Fotos ohne GPS-Daten speichern."
+      "module": "Bilder & Unkenntlich machen",
+      "description": "Fotos und PDFs verpixeln, schwärzen oder weichzeichnen, Namen im PDF suchen und entfernen, Fotos ohne GPS-Daten speichern sowie Bilder im Stapel per Klick-Schema nach Aufnahmedatum, GPS-Standort und Kamera umbenennen."
     },
     {
       "module": "Hintergrund, Vorlagen & Formen",
