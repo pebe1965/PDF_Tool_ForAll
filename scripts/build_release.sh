@@ -45,9 +45,9 @@ cat << 'EOF' > "$APP_BUNDLE/Contents/Info.plist"
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>1.45.0</string>
+    <string>1.46.0</string>
     <key>CFBundleVersion</key>
-    <string>1.45.0</string>
+    <string>1.46.0</string>
     <key>LSMinimumSystemVersion</key>
     <string>12.0</string>
     <key>NSHighResolutionCapable</key>
@@ -127,13 +127,14 @@ cp "$PROJECT_DIR/PDF_Tool_Windows.bat" "$WIN_STAGING/"
 
 # Info-Datei fuer Windows Nutzer
 cat << 'EOF' > "$WIN_STAGING/README.txt"
-Toolbox – PDF, Bilder & mehr — Kostenlos, Lokal & Sicher
+Toolbox – PDF, Bilder & mehr — Lokal & Sicher
 ==========================================================
 
 ANLEITUNG FUER WINDOWS:
 1. Doppelklicke auf "PDF_Tool_Windows.bat"
 2. Das Tool oeffnet sich automatisch in deinem Standard-Browser (z. B. Edge / Chrome)
-3. Viel Spass beim Bearbeiten von PDFs und Bildern!
+3. Beim ersten Start den Zugangscode aus dem Marketplace von NotionaryAtlas eingeben
+4. Viel Spass beim Bearbeiten von PDFs und Bildern!
 
 TIPP: Du kannst in Microsoft Edge oder Chrome oben in der Adressleiste auf "App installieren" klicken, um das Tool wie ein eigenstaendiges Desktop-Programm im Startmenue und der Taskleiste zu nutzen.
 EOF
