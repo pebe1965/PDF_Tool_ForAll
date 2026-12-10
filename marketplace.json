@@ -37,6 +37,7 @@
     }
   ],
   "requirements": [
+    "Konto bei NotionaryAtlas (Zugangscode für den ersten Start)",
     "macOS 12 oder neuer (Apple Silicon oder Intel) oder Windows",
     "Python 3",
     "Natives Mac-Fenster (unter Windows im Browser)",
