@@ -1,4 +1,4 @@
-import { APP_VERSION, GITHUB_REPO } from '../config';
+import { APP_MARKETPLACE_URL, APP_VERSION, APP_VERSION_URL } from '../config';
 
 export interface UpdateInfo {
   updateAvailable: boolean;
@@ -6,8 +6,6 @@ export interface UpdateInfo {
   currentVersion: string;
   releaseName: string;
   releaseNotes: string;
-  dmgUrl: string;
-  zipUrl: string;
   htmlUrl: string;
   checkedAt: string;
   error?: string;
@@ -35,74 +33,31 @@ export function isVersionNewer(latestStr: string, currentStr: string): boolean {
 }
 
 /**
- * Checks GitHub Releases API for the latest release of the repository
+ * Fragt NotionaryAtlas nach der neuesten Version. Heruntergeladen wird im
+ * Marketplace (dort wird geprüft, wer darf) oder per 1-Klick-Update.
  */
-export async function checkForGitHubUpdate(): Promise<UpdateInfo> {
-  const currentVersion = APP_VERSION;
-  const nowStr = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-
+export async function checkForUpdate(): Promise<UpdateInfo> {
+  const info: UpdateInfo = {
+    updateAvailable: false,
+    latestVersion: APP_VERSION,
+    currentVersion: APP_VERSION,
+    releaseName: '',
+    releaseNotes: '',
+    htmlUrl: APP_MARKETPLACE_URL,
+    checkedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  };
   try {
-    const response = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
-      headers: {
-        Accept: 'application/vnd.github.v3+json',
-      },
-    });
-
-    if (!response.ok) {
-      if (response.status === 404) {
-        return {
-          updateAvailable: false,
-          latestVersion: currentVersion,
-          currentVersion,
-          releaseName: 'Aktuelle Version',
-          releaseNotes: '',
-          dmgUrl: '',
-          zipUrl: '',
-          htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
-          checkedAt: nowStr,
-        };
-      }
-      throw new Error(`GitHub API Fehler (${response.status})`);
-    }
-
-    const rel = await response.json();
-    const tag = (rel.tag_name || '').replace(/^v/, '');
-    const isNewer = isVersionNewer(tag, currentVersion);
-
-    let dmgUrl = '';
-    let zipUrl = '';
-
-    if (Array.isArray(rel.assets)) {
-      for (const asset of rel.assets) {
-        const name = (asset.name || '').toLowerCase();
-        if (name.endsWith('.dmg')) dmgUrl = asset.browser_download_url;
-        if (name.endsWith('.zip')) zipUrl = asset.browser_download_url;
-      }
-    }
-
+    const res = await fetch(APP_VERSION_URL);
+    if (!res.ok) throw new Error(`Fehler ${res.status}`);
+    const r = await res.json();
     return {
-      updateAvailable: isNewer,
-      latestVersion: tag || currentVersion,
-      currentVersion,
-      releaseName: rel.name || `Version ${tag}`,
-      releaseNotes: rel.body || '',
-      dmgUrl,
-      zipUrl,
-      htmlUrl: rel.html_url || `https://github.com/${GITHUB_REPO}/releases`,
-      checkedAt: nowStr,
+      ...info,
+      updateAvailable: isVersionNewer(r.version, APP_VERSION),
+      latestVersion: r.version,
+      releaseName: r.titel || `Version ${r.version}`,
+      releaseNotes: r.hinweise || '',
     };
-  } catch (err: any) {
-    return {
-      updateAvailable: false,
-      latestVersion: currentVersion,
-      currentVersion,
-      releaseName: '',
-      releaseNotes: '',
-      dmgUrl: '',
-      zipUrl: '',
-      htmlUrl: `https://github.com/${GITHUB_REPO}/releases`,
-      checkedAt: nowStr,
-      error: err?.message || 'Keine Internetverbindung oder GitHub nicht erreichbar.',
-    };
+  } catch {
+    return { ...info, error: 'NotionaryAtlas ist nicht erreichbar. Besteht eine Internetverbindung?' };
   }
 }

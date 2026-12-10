@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Download, ExternalLink, X, ArrowUpCircle } from 'lucide-react';
+import { Sparkles, ExternalLink, X, ArrowUpCircle } from 'lucide-react';
 import { APP_VERSION } from '../config';
-import { checkForGitHubUpdate, UpdateInfo } from '../lib/updateService';
+import { checkForUpdate, UpdateInfo } from '../lib/updateService';
 
 interface UpdateNotificationProps {
   onOpenSettingsUpdates?: () => void;
@@ -19,7 +19,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({ onOpenSe
 
     const check = async () => {
       try {
-        const info = await checkForGitHubUpdate();
+        const info = await checkForUpdate();
         if (info.updateAvailable) {
           setUpdateInfo(info);
         }
@@ -49,7 +49,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({ onOpenSe
       <button
         onClick={handleBadgeClick}
         className="px-2.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs cursor-pointer transition flex items-center gap-1.5 shadow-sm animate-pulse"
-        title="Ein neues Update ist auf GitHub verfügbar! Klicken für Details."
+        title="Ein neues Update ist verfügbar! Klicken für Details."
       >
         <Sparkles size={13} />
         <span>Update v{updateInfo.latestVersion}</span>
@@ -98,35 +98,8 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({ onOpenSe
                   </div>
                 ) : (
                   <p className="text-xs text-gray-500">
-                    Es gibt neue Verbesserungen und Optimierungen auf GitHub.
+                    Es gibt neue Verbesserungen und Optimierungen.
                   </p>
-                )}
-              </div>
-
-              {/* Download Buttons */}
-              <div className="flex flex-col sm:flex-row gap-2 pt-2">
-                {updateInfo.dmgUrl && (
-                  <a
-                    href={updateInfo.dmgUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 bg-[#0071E3] hover:bg-[#0077ED] text-white text-xs font-semibold rounded-xl transition shadow-sm"
-                  >
-                    <Download size={14} />
-                    <span>Laden für macOS (.dmg)</span>
-                  </a>
-                )}
-
-                {updateInfo.zipUrl && (
-                  <a
-                    href={updateInfo.zipUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="flex-1 flex items-center justify-center gap-1.5 py-2.5 px-3 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-xl transition shadow-sm"
-                  >
-                    <Download size={14} />
-                    <span>Laden für Windows (.zip)</span>
-                  </a>
                 )}
               </div>
 
@@ -137,7 +110,7 @@ export const UpdateNotification: React.FC<UpdateNotificationProps> = ({ onOpenSe
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-[#0071E3] transition"
                 >
-                  <span>Release auf GitHub öffnen</span>
+                  <span>Im Marketplace herunterladen</span>
                   <ExternalLink size={12} />
                 </a>
               </div>

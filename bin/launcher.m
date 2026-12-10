@@ -14,25 +14,43 @@
 @property (assign, nonatomic) NSInteger pollAttempts;
 @end
 
-static BOOL isPortListening(int port) {
+// Dieselben Anschlüsse wie PORTS in server.py
+static const int kPorts[] = {5173, 8080, 8000, 18173, 18174, 18175};
+static const int kPortAnzahl = sizeof(kPorts) / sizeof(kPorts[0]);
+
+// Läuft dort wirklich die Toolbox? Auf 5173 oder 8080 kann auch ein ganz
+// anderes Programm antworten — dessen Seite darf nie in diesem Fenster landen.
+static BOOL istToolbox(int port) {
     int sock = socket(AF_INET, SOCK_STREAM, 0);
     if (sock < 0) return NO;
-    
-    struct timeval tv;
-    tv.tv_sec = 0;
-    tv.tv_usec = 150000; // 150 ms timeout
+
+    struct timeval tv = { .tv_sec = 0, .tv_usec = 400000 };
     setsockopt(sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, sizeof tv);
     setsockopt(sock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, sizeof tv);
-    
+    int an = 1;
+    setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &an, sizeof an);
+
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
     addr.sin_port = htons(port);
     inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
-    
-    int res = connect(sock, (struct sockaddr *)&addr, sizeof(addr));
+
+    BOOL treffer = NO;
+    if (connect(sock, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+        char anfrage[128];
+        int laenge = snprintf(anfrage, sizeof anfrage, "GET /api/kennung HTTP/1.0\r\nHost: 127.0.0.1:%d\r\n\r\n", port);
+        if (send(sock, anfrage, laenge, 0) == laenge) {
+            char antwort[2048];
+            size_t da = 0;
+            ssize_t n;
+            while (da < sizeof(antwort) - 1 && (n = recv(sock, antwort + da, sizeof(antwort) - 1 - da, 0)) > 0) da += n;
+            antwort[da] = 0;
+            treffer = strstr(antwort, "\"toolbox-lokal\"") != NULL;
+        }
+    }
     close(sock);
-    return (res == 0);
+    return treffer;
 }
 
 static NSString *findPythonExecutable(NSString *appDir) {
@@ -70,12 +88,11 @@ static NSString *findPythonExecutable(NSString *appDir) {
         }
     }
     
-    // Prüfe bevorzugte Ports (5173, 8080, 8000)
-    int ports[] = {5173, 8080, 8000};
+    // Läuft die Toolbox schon?
     int foundPort = 0;
-    for (int i = 0; i < 3; i++) {
-        if (isPortListening(ports[i])) {
-            foundPort = ports[i];
+    for (int i = 0; i < kPortAnzahl; i++) {
+        if (istToolbox(kPorts[i])) {
+            foundPort = kPorts[i];
             break;
         }
     }
@@ -131,11 +148,10 @@ static NSString *findPythonExecutable(NSString *appDir) {
 
 - (void)pollServerReady:(NSTimer *)timer {
     self.pollAttempts++;
-    int ports[] = {5173, 8080, 8000};
     int foundPort = 0;
-    for (int i = 0; i < 3; i++) {
-        if (isPortListening(ports[i])) {
-            foundPort = ports[i];
+    for (int i = 0; i < kPortAnzahl; i++) {
+        if (istToolbox(kPorts[i])) {
+            foundPort = kPorts[i];
             break;
         }
     }

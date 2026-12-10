@@ -18,6 +18,7 @@ import zipfile
 import ssl
 import tempfile
 import webbrowser
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -25,7 +26,11 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
 BASE_DIR = Path(__file__).resolve().parent
 DIST_DIR = BASE_DIR / "dist"
-GITHUB_RELEASE_API = "https://api.github.com/repos/pebe1965/PDF_Tool_ForAll/releases/latest"
+UPDATE_API = "https://app.pberthold.com/api/desktop/datei/pdf-tool-forall?plattform=windows"
+LICENSE_PATH = Path.home() / ".toolbox_lizenz.json"
+# bin/launcher.m erkennt die Toolbox an diesen Anschlüssen und an KENNUNG
+PORTS = (5173, 8080, 8000, 18173, 18174, 18175)
+KENNUNG = "toolbox-lokal"
 
 IMAGE_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp",
@@ -55,6 +60,25 @@ WORKSPACE_SUBFOLDERS = {
 }
 
 ALL_FOLDER_KEYS = ("baseDir",) + tuple(WORKSPACE_SUBFOLDERS.keys())
+
+
+def _load_license() -> dict:
+    """Zugangscode und Lizenzkarte. In einer Datei, weil der Speicher des
+    Fensters an der Port-Nummer hängt und die wechseln kann."""
+    try:
+        raw = json.loads(LICENSE_PATH.read_text(encoding="utf-8"))
+        return {k: raw[k] for k in ("code", "karte", "geraet") if isinstance(raw.get(k), str)}
+    except Exception:
+        return {}
+
+
+def _save_license(incoming: dict) -> None:
+    data = {k: incoming[k][:4000] for k in ("code", "karte", "geraet") if isinstance(incoming.get(k), str)}
+    tmp = LICENSE_PATH.with_suffix(".tmp")
+    fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump(data, f)
+    os.replace(tmp, LICENSE_PATH)
 
 
 def _load_workspace_folders() -> dict[str, str]:
@@ -502,7 +526,7 @@ def make_ssl_context():
 
 SSL_CONTEXT = make_ssl_context()
 
-def find_free_port(preferred_ports=(5173, 8080, 8000)):
+def find_free_port(preferred_ports=PORTS):
     for port in preferred_ports:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             try:
@@ -536,27 +560,58 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def _anfrage_erlaubt(self) -> bool:
+        """Nur das eigene Fenster darf den lokalen Server ansprechen.
+
+        Ohne diese Prüfung könnte jede im Browser geöffnete Webseite Befehle
+        hierher schicken (Dateien verschieben, löschen). Host schützt gegen
+        umgelenkte Namen, Origin und Sec-Fetch-Site gegen fremde Seiten.
+        """
+        port = self.server.server_address[1]
+        eigene = {f"localhost:{port}", f"127.0.0.1:{port}"}
+        host = (self.headers.get("Host") or "").lower()
+        origin = self.headers.get("Origin")
+        if host not in eigene:
+            return False
+        if origin is not None and origin.lower() != f"http://{host}":
+            return False
+        return (self.headers.get("Sec-Fetch-Site") or "none") in ("same-origin", "none")
+
     def do_POST(self):
+        if not self._anfrage_erlaubt():
+            self._send_json(403, {"ok": False, "error": "Nicht erlaubt."})
+            return
+
+        if self.path == "/api/lizenz":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length <= 0 or length > 20_000:
+                    raise ValueError("Ungültige Größe")
+                _save_license(json.loads(self.rfile.read(length).decode("utf-8")))
+                self._send_json(200, {"ok": True})
+            except Exception as exc:
+                self._send_json(500, {"ok": False, "error": str(exc)})
+            return
+
         if self.path == "/api/self-update":
             try:
+                # Die App prüft den Zugangscode und nennt die Adresse der Datei.
+                # Der Code geht nur an NotionaryAtlas, nie an den Speicher dahinter.
+                code = _load_license().get("code", "")
+                if not code:
+                    self._send_json(403, {"ok": False, "error": "Für Updates bitte zuerst die Toolbox freischalten."})
+                    return
                 req = urllib.request.Request(
-                    GITHUB_RELEASE_API,
-                    headers={"Accept": "application/vnd.github.v3+json", "User-Agent": "Toolbox-Updater"}
+                    UPDATE_API, headers={"Authorization": f"Bearer {code}", "User-Agent": "Toolbox-Updater"}
                 )
                 with urllib.request.urlopen(req, timeout=20, context=SSL_CONTEXT) as resp:
                     release_data = json.loads(resp.read().decode("utf-8"))
 
-                tag_name = release_data.get("tag_name", "").lstrip("vV")
-                assets = release_data.get("assets", [])
-                zip_url = None
-                for asset in assets:
-                    name = asset.get("name", "").lower()
-                    if name.endswith(".zip"):
-                        zip_url = asset.get("browser_download_url")
-                        break
-
-                if not zip_url:
-                    self._send_json(400, {"ok": False, "error": "Kein Update-Archiv (.zip) im GitHub Release gefunden."})
+                tag_name = str(release_data.get("version", "")).lstrip("vV")
+                zip_url = str(release_data.get("url", ""))
+                teile = urllib.parse.urlparse(zip_url)
+                if teile.scheme != "https" or not (teile.hostname == "github.com" or (teile.hostname or "").endswith(".githubusercontent.com")):
+                    self._send_json(400, {"ok": False, "error": "Es wurde kein Update-Paket gefunden."})
                     return
 
                 with tempfile.TemporaryDirectory() as tmpdir:
@@ -590,10 +645,18 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
                         shutil.copy2(str(new_server), str(BASE_DIR / "server.py"))
 
                 self._send_json(200, {"ok": True, "version": tag_name})
+            except urllib.error.HTTPError as exc:
+                try:
+                    msg = json.loads(exc.read().decode("utf-8")).get("nachricht", "")
+                except Exception:
+                    msg = ""
+                self._send_json(502, {"ok": False, "error": msg or f"Das Update ist gerade nicht abrufbar (Fehler {exc.code})."})
+            except ValueError:
+                self._send_json(502, {"ok": False, "error": "Das Update ist gerade nicht abrufbar."})
             except Exception as exc:
                 msg = str(exc)
                 if "CERTIFICATE_VERIFY_FAILED" in msg:
-                    msg = ("Die sichere Verbindung zu GitHub konnte nicht geprüft werden "
+                    msg = ("Die sichere Verbindung zu NotionaryAtlas konnte nicht geprüft werden "
                            "(Zertifikate fehlen). Bitte das Update einmal über den "
                            "Download-Knopf installieren.")
                 self._send_json(500, {"ok": False, "error": msg})
@@ -1128,7 +1191,8 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
                     entry_mode = entry.get("mode", "")
                     src = Path(str(entry.get("sourcePath", "")))
                     dst = Path(str(entry.get("targetPath", "")))
-                    if not _is_path_allowed(dst):
+                    # Auch das Ziel des Zurückschiebens prüfen, sonst landete eine Datei irgendwo
+                    if not _is_path_allowed(dst) or (entry_mode != "copy" and not _is_path_allowed(src)):
                         errors.append(f"Pfad nicht freigegeben: {dst.name}")
                         continue
                     try:
@@ -1162,6 +1226,18 @@ class SinglePageAppHandler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
+        if parsed.path == "/api/kennung":
+            self._send_json(200, {"app": KENNUNG})
+            return
+
+        if parsed.path.startswith("/api/") and not self._anfrage_erlaubt():
+            self._send_json(403, {"ok": False, "error": "Nicht erlaubt."})
+            return
+
+        if parsed.path == "/api/lizenz":
+            self._send_json(200, {"ok": True, "lizenz": _load_license()})
+            return
+
         if parsed.path == "/api/fs/folders":
             folders = _load_workspace_folders()
             self._send_json(200, {

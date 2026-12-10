@@ -31,7 +31,6 @@ import {
 } from '../lib/workspaceFolders';
 import {
   APP_VERSION,
-  GITHUB_REPO,
   APP_MARKETPLACE_URL,
   getZugangscode,
   setZugangscode,
@@ -40,7 +39,8 @@ import {
   pruefeZugangscode,
   VerbindungsStatus,
 } from '../config';
-import { checkForGitHubUpdate, UpdateInfo } from '../lib/updateService';
+import { aktuelleKarte, type Karte } from '../lib/lizenz';
+import { checkForUpdate, UpdateInfo } from '../lib/updateService';
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -94,6 +94,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [apiKeySaved, setApiKeySaved] = useState(false);
   const [hasCustomKey, setHasCustomKey] = useState(false);
 
+  const [lizenz, setLizenz] = useState<Karte | null>(null);
+
   // Zugangscode von NotionaryAtlas
   const [codeInput, setCodeInput] = useState<string>('');
   const [showCode, setShowCode] = useState(false);
@@ -113,6 +115,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       setCodeInput(getZugangscode());
       setCodeStatus(null);
       setSelfUpdateMsg(null);
+      void aktuelleKarte().then(setLizenz);
 
       // Perform update check if none exists yet
       if (!updateInfo) {
@@ -196,7 +199,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setChecking(true);
     setSelfUpdateMsg(null);
     try {
-      const info = await checkForGitHubUpdate();
+      const info = await checkForUpdate();
       setUpdateInfo(info);
     } catch (_) {
       // Ignored
@@ -219,12 +222,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       } else {
         setSelfUpdateMsg(
           data?.error ||
-            'Direkt-Update über den lokalen Server nicht verfügbar. Bitte lade unten das .dmg oder .zip Paket herunter.'
+            'Direkt-Update über den lokalen Server nicht verfügbar. Bitte lade die neue Version im Marketplace von NotionaryAtlas.'
         );
       }
     } catch (_) {
       setSelfUpdateMsg(
-        'Direkt-Update über den lokalen Server nicht verfügbar. Bitte lade unten das .dmg oder .zip Paket herunter.'
+        'Direkt-Update über den lokalen Server nicht verfügbar. Bitte lade die neue Version im Marketplace von NotionaryAtlas.'
       );
     } finally {
       setSelfUpdating(false);
@@ -366,9 +369,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Aktiv
                     </span>
                   </div>
-                  <div className="text-[11px] text-gray-400 mt-1">
-                    Repository: <span className="font-mono text-gray-600">{GITHUB_REPO}</span>
-                  </div>
+                  {lizenz && (
+                    <div className="text-[11px] text-gray-500 mt-1">
+                      Freigeschaltet{lizenz.name ? ` für ${lizenz.name}` : ''} · ohne Internet nutzbar bis {new Date(lizenz.gueltig_bis).toLocaleDateString('de-DE')}
+                    </div>
+                  )}
                 </div>
 
                 <button
@@ -377,7 +382,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   className="flex items-center gap-1.5 px-3.5 py-2 bg-[#0071E3] hover:bg-blue-600 disabled:opacity-60 text-white rounded-xl text-xs font-semibold transition shadow-sm"
                 >
                   <RefreshCw size={13} className={checking ? 'animate-spin' : ''} />
-                  <span>{checking ? 'Prüfe Releases...' : 'Nach Updates suchen'}</span>
+                  <span>{checking ? 'Suche …' : 'Nach Updates suchen'}</span>
                 </button>
               </div>
 
@@ -385,7 +390,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {checking ? (
                 <div className="p-4 bg-blue-50/70 border border-blue-200 rounded-2xl flex items-center gap-2.5 text-xs text-blue-900">
                   <RefreshCw size={15} className="animate-spin text-[#0071E3]" />
-                  <span>Frage die neuesten GitHub Releases von <strong>{GITHUB_REPO}</strong> ab...</span>
+                  <span>Suche nach einer neuen Version …</span>
                 </div>
               ) : updateInfo ? (
                 updateInfo.updateAvailable ? (
@@ -427,7 +432,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <RefreshCw size={14} className={selfUpdating ? 'animate-spin' : ''} />
                         <span>
                           {selfUpdating
-                            ? 'Lade Update von GitHub und installiere...'
+                            ? 'Update wird geladen und installiert …'
                             : `⚡ Jetzt direkt im Tool auf v${updateInfo.latestVersion} updaten`}
                         </span>
                       </button>
@@ -439,32 +444,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       )}
                     </div>}
 
-                    {/* Action Download Buttons */}
-                    <div className="flex flex-col sm:flex-row gap-2 pt-0.5">
-                      {updateInfo.dmgUrl && (
-                        <a
-                          href={updateInfo.dmgUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl transition shadow-sm"
-                        >
-                          <Download size={13} />
-                          <span>macOS (.dmg) herunterladen</span>
-                        </a>
-                      )}
-                      {updateInfo.zipUrl && (
-                        <a
-                          href={updateInfo.zipUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 bg-slate-800 hover:bg-slate-900 text-white text-xs font-semibold rounded-xl transition shadow-sm"
-                        >
-                          <Download size={13} />
-                          <span>Windows (.zip) herunterladen</span>
-                        </a>
-                      )}
-                    </div>
-
                     <div className="text-center">
                       <a
                         href={updateInfo.htmlUrl}
@@ -472,7 +451,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 text-[11px] text-emerald-800 hover:underline font-medium"
                       >
-                        <span>Auf GitHub Releases ansehen</span>
+                        <span>Im Marketplace herunterladen</span>
                         <ExternalLink size={11} />
                       </a>
                     </div>
@@ -482,9 +461,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl flex items-center gap-3 text-xs text-emerald-900">
                     <CheckCircle2 size={18} className="text-emerald-600 shrink-0" />
                     <div>
-                      <p className="font-semibold">Du verwendest die neueste Version (v{APP_VERSION})</p>
+                      <p className="font-semibold">{updateInfo.error ? `Version v${APP_VERSION}` : `Du verwendest die neueste Version (v${APP_VERSION})`}</p>
                       <p className="text-[11px] text-emerald-700 mt-0.5">
-                        Es sind keine neueren Releases auf GitHub verfügbar. Zuletzt geprüft: {updateInfo.checkedAt} Uhr.
+                        {updateInfo.error ?? `Zuletzt geprüft: ${updateInfo.checkedAt} Uhr.`}
                       </p>
                     </div>
                   </div>
@@ -844,18 +823,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
 
-              <div className="flex items-center justify-between p-3 bg-gray-50 rounded-xl border border-gray-200 text-xs">
-                <span className="text-gray-500">GitHub Repository:</span>
-                <a
-                  href={`https://github.com/${GITHUB_REPO}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="text-[#0071E3] hover:underline flex items-center gap-1 font-mono font-medium"
-                >
-                  <span>{GITHUB_REPO}</span>
-                  <ExternalLink size={12} />
-                </a>
-              </div>
             </div>
           )}
         </div>
@@ -863,7 +830,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Footer */}
         <div className="flex items-center justify-between px-6 py-3.5 bg-[#F5F5F7] border-t border-[#E8E8ED]">
           <span className="text-[11px] text-gray-400">
-            Toolbox – PDF, Bilder & mehr • Kostenlos & Frei
+            Toolbox – PDF, Bilder & mehr
           </span>
           <button
             onClick={onClose}

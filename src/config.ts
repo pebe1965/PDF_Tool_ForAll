@@ -1,6 +1,5 @@
-// App configuration for versions and GitHub update checks
+// App configuration for versions and update checks
 export const APP_VERSION = '1.45.0';
-export const GITHUB_REPO = 'pebe1965/PDF_Tool_ForAll';
 
 export const DEFAULT_GEMINI_MODEL: string = 'gemini-3.7-flash';
 
@@ -12,6 +11,7 @@ export const DEFAULT_GEMINI_MODEL: string = 'gemini-3.7-flash';
 // KI-Credits des Kontos ab.
 export const APP_KI_URL = 'https://app.pberthold.com/api/ai/desktop-tool';
 export const APP_MARKETPLACE_URL = 'https://app.pberthold.com/marketplace';
+export const APP_VERSION_URL = 'https://app.pberthold.com/api/desktop/version/pdf-tool-forall';
 
 const ZUGANGSCODE_KEY = 'notionary_zugangscode';
 const EIGENER_SCHLUESSEL_KEY = 'gemini_custom_api_key';
