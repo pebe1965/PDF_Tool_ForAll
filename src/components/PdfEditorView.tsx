@@ -84,6 +84,12 @@ import {
   Underline,
   Strikethrough,
   CheckSquare,
+  Columns3,
+  Columns2,
+  Terminal,
+  CreditCard,
+  ExternalLink,
+  PanelTop,
 } from 'lucide-react';
 import { pdfjsLib } from '../lib/pdfWorker';
 import { AnnotationLayer } from './AnnotationLayer';
@@ -1474,6 +1480,610 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     setActiveTool('select');
   };
 
+  // 1-Klick Layout-Bausteine (Kapitel-Kopf, Prompt-Box, Feature-Karte, Link-Zeile, Kopf-/Fußzeile, Spalten)
+  const handleInsertLayoutBlock = (
+    kind:
+      | 'steps-3'
+      | 'cards-2'
+      | 'chapter-header'
+      | 'prompt-box'
+      | 'feature-card'
+      | 'link-row'
+      | 'header-footer'
+  ) => {
+    const currentBg = pageBackgrounds[currentPage] || '#FFFFFF';
+    const isDark = (() => {
+      const clean = asDesign(currentBg).start.replace('#', '');
+      if (clean.length !== 6) return false;
+      const num = parseInt(clean, 16);
+      return ((num >> 16 & 255) * 299 + (num >> 8 & 255) * 587 + (num & 255) * 114) / 1000 < 128;
+    })();
+
+    const accentColor = isDark ? '#F59E0B' : '#0071E3';
+    const titleColor = isDark ? '#FFFFFF' : '#1D1D1F';
+    const bodyColor = isDark ? '#CBD5E1' : '#475569';
+    const mutedColor = isDark ? '#94A3B8' : '#64748B';
+    const borderColor = isDark ? '#334155' : '#CBD5E1';
+    const boxFill = isDark ? '#0B1626' : '#F8FAFC';
+    const pillTextColor = isDark ? '#0F172A' : '#FFFFFF';
+    const stamp = Date.now();
+    const added: Annotation[] = [];
+
+    if (kind === 'chapter-header') {
+      // Kapitel-Kopf: Große Akzent-Zahl „01“ + Kicker + Titel + Untertitel + volle Akzent-Trennlinie
+      const y = 0.085;
+      added.push(
+        {
+          id: `text_${stamp}_chnum`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.07,
+          y: y + 0.004,
+          width: 0.11,
+          text: '01',
+          fontSize: 34,
+          isBold: true,
+          color: accentColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_chkicker`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.185,
+          y,
+          width: 0.5,
+          text: 'TEIL 1',
+          fontSize: 8.5,
+          isBold: true,
+          letterSpacing: 2,
+          color: mutedColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_chtitle`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.185,
+          y: y + 0.018,
+          width: 0.74,
+          text: 'Kapitel-Überschrift hier eingeben',
+          fontSize: 22,
+          isBold: true,
+          color: titleColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_chsub`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.185,
+          y: y + 0.055,
+          width: 0.74,
+          text: 'Kurzer Untertitel oder Einleitungssatz zum Kapitel.',
+          fontSize: 10.5,
+          color: mutedColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `shape_${stamp}_chline`,
+          type: 'shape',
+          shapeType: 'line',
+          pageNumber: currentPage,
+          x: 0.07,
+          y: y + 0.088,
+          width: 0.86,
+          height: 0.012,
+          color: accentColor,
+          strokeWidth: 2,
+        }
+      );
+    } else if (kind === 'prompt-box') {
+      // Prompt- / Hinweis-Box: Gerahmter Kasten + linker Akzentbalken + Kicker + Text
+      const x = 0.07;
+      const y = 0.34;
+      const w = 0.86;
+      const h = 0.105;
+      added.push(
+        {
+          id: `shape_${stamp}_pbox`,
+          type: 'shape',
+          shapeType: 'rect',
+          pageNumber: currentPage,
+          x,
+          y,
+          width: w,
+          height: h,
+          color: borderColor,
+          strokeWidth: 1,
+          isFilled: true,
+          fillColor: boxFill,
+          fillOpacity: isDark ? 82 : 95,
+          borderRadius: 4,
+        },
+        {
+          id: `shape_${stamp}_pbar`,
+          type: 'shape',
+          shapeType: 'rect',
+          pageNumber: currentPage,
+          x,
+          y,
+          width: 0.008,
+          height: h,
+          color: accentColor,
+          strokeWidth: 0,
+          isFilled: true,
+          fillColor: accentColor,
+          fillOpacity: 100,
+          borderRadius: 2,
+        },
+        {
+          id: `text_${stamp}_pkicker`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: x + 0.025,
+          y: y + 0.014,
+          width: w - 0.05,
+          text: 'PROMPT / HINWEIS',
+          fontSize: 8.5,
+          isBold: true,
+          letterSpacing: 1.8,
+          color: accentColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_ptext`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: x + 0.025,
+          y: y + 0.038,
+          width: w - 0.05,
+          text: 'Hier deinen Prompt, Befehl oder wichtigen Hinweis eingeben…',
+          fontSize: 11,
+          fontFamily: 'Courier',
+          color: titleColor,
+          backgroundColor: 'transparent',
+          lineHeight: 1.45,
+        }
+      );
+    } else if (kind === 'feature-card') {
+      // Feature-Karte: Gerahmte Karte + farbiges Badge + Titel + Beschreibung + interne Prompt-Box + Link
+      const x = 0.07;
+      const y = 0.24;
+      const w = 0.86;
+      const h = 0.255;
+      added.push(
+        {
+          id: `shape_${stamp}_fcard`,
+          type: 'shape',
+          shapeType: 'rect',
+          pageNumber: currentPage,
+          x,
+          y,
+          width: w,
+          height: h,
+          color: borderColor,
+          strokeWidth: 1.2,
+          isFilled: true,
+          fillColor: boxFill,
+          fillOpacity: isDark ? 65 : 92,
+          borderRadius: 6,
+        },
+        {
+          id: `shape_${stamp}_fbadge`,
+          type: 'shape',
+          shapeType: 'rect',
+          pageNumber: currentPage,
+          x: x + 0.025,
+          y: y + 0.022,
+          width: 0.115,
+          height: 0.024,
+          color: accentColor,
+          strokeWidth: 0,
+          isFilled: true,
+          fillColor: accentColor,
+          fillOpacity: 100,
+          borderRadius: 4,
+        },
+        {
+          id: `text_${stamp}_fbadgetxt`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: x + 0.029,
+          y: y + 0.025,
+          width: 0.11,
+          text: 'TIPP 01',
+          fontSize: 8.5,
+          isBold: true,
+          letterSpacing: 1,
+          textAlign: 'center',
+          color: pillTextColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_ftitle`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: x + 0.155,
+          y: y + 0.019,
+          width: w - 0.18,
+          text: 'Feature- oder Tool-Name',
+          fontSize: 15,
+          isBold: true,
+          color: titleColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_fdesc`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: x + 0.025,
+          y: y + 0.06,
+          width: w - 0.05,
+          text: 'Kurze Beschreibung, was dieses Feature oder dieser Punkt bewirkt und wann man ihn einsetzt.',
+          fontSize: 10.5,
+          color: bodyColor,
+          backgroundColor: 'transparent',
+          lineHeight: 1.4,
+        },
+        {
+          id: `shape_${stamp}_finner`,
+          type: 'shape',
+          shapeType: 'rect',
+          pageNumber: currentPage,
+          x: x + 0.025,
+          y: y + 0.12,
+          width: w - 0.05,
+          height: 0.08,
+          color: borderColor,
+          strokeWidth: 0.9,
+          isFilled: true,
+          fillColor: isDark ? '#07101C' : '#FFFFFF',
+          fillOpacity: 95,
+          borderRadius: 4,
+        },
+        {
+          id: `shape_${stamp}_finnerbar`,
+          type: 'shape',
+          shapeType: 'rect',
+          pageNumber: currentPage,
+          x: x + 0.025,
+          y: y + 0.12,
+          width: 0.007,
+          height: 0.08,
+          color: accentColor,
+          strokeWidth: 0,
+          isFilled: true,
+          fillColor: accentColor,
+          fillOpacity: 100,
+          borderRadius: 2,
+        },
+        {
+          id: `text_${stamp}_finnerkicker`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: x + 0.045,
+          y: y + 0.13,
+          width: w - 0.09,
+          text: 'AUSPROBIEREN',
+          fontSize: 8,
+          isBold: true,
+          letterSpacing: 1.5,
+          color: accentColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_finnertxt`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: x + 0.045,
+          y: y + 0.152,
+          width: w - 0.09,
+          text: 'Beispiel-Befehl oder konkreter Praxistipp für diesen Punkt…',
+          fontSize: 10,
+          fontFamily: 'Courier',
+          color: titleColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_flink`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: x + 0.025,
+          y: y + 0.215,
+          width: w - 0.05,
+          text: 'https://beispiel.de/mehr-infos',
+          fontSize: 9.5,
+          color: accentColor,
+          backgroundColor: 'transparent',
+        }
+      );
+    } else if (kind === 'link-row') {
+      // Link-Zeile: Trennlinie + Nummer + Titel/Untertitel links + Pill-Button rechts
+      const y = 0.48;
+      added.push(
+        {
+          id: `shape_${stamp}_lrline`,
+          type: 'shape',
+          shapeType: 'line',
+          pageNumber: currentPage,
+          x: 0.07,
+          y,
+          width: 0.86,
+          height: 0.01,
+          color: borderColor,
+          strokeWidth: 1,
+        },
+        {
+          id: `text_${stamp}_lrnum`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.07,
+          y: y + 0.032,
+          width: 0.05,
+          text: '01',
+          fontSize: 9.5,
+          isBold: true,
+          color: accentColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_lrtitle`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.135,
+          y: y + 0.022,
+          width: 0.52,
+          text: 'Titel / Angebot',
+          fontSize: 15,
+          isBold: true,
+          color: titleColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_lrsub`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.135,
+          y: y + 0.052,
+          width: 0.52,
+          text: 'Kurze Beschreibung oder Hinweis zur Zielseite',
+          fontSize: 9.5,
+          color: mutedColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `shape_${stamp}_lrpill`,
+          type: 'shape',
+          shapeType: 'pill',
+          pageNumber: currentPage,
+          x: 0.72,
+          y: y + 0.026,
+          width: 0.21,
+          height: 0.036,
+          color: accentColor,
+          strokeWidth: 0,
+          isFilled: true,
+          fillColor: accentColor,
+          fillOpacity: 100,
+        },
+        {
+          id: `text_${stamp}_lrbtntxt`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.725,
+          y: y + 0.034,
+          width: 0.2,
+          text: 'Jetzt ansehen →',
+          fontSize: 9.5,
+          isBold: true,
+          textAlign: 'center',
+          color: pillTextColor,
+          backgroundColor: 'transparent',
+        }
+      );
+    } else if (kind === 'header-footer') {
+      // Frei bearbeitbare Kopf- & Fußzeile im Editorial-Stil direkt auf der Seite
+      const pageStr = String(currentPage).padStart(2, '0');
+      added.push(
+        {
+          id: `text_${stamp}_hdleft`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.07,
+          y: 0.03,
+          width: 0.45,
+          text: 'DOKUMENTTITEL  •  KAPITEL',
+          fontSize: 8,
+          letterSpacing: 1.8,
+          color: mutedColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_hdright`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.55,
+          y: 0.03,
+          width: 0.38,
+          text: 'UNTERTITEL / THEMA',
+          fontSize: 8,
+          letterSpacing: 1.8,
+          textAlign: 'right',
+          color: mutedColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `shape_${stamp}_ftline`,
+          type: 'shape',
+          shapeType: 'line',
+          pageNumber: currentPage,
+          x: 0.07,
+          y: 0.925,
+          width: 0.86,
+          height: 0.008,
+          color: borderColor,
+          strokeWidth: 0.8,
+        },
+        {
+          id: `text_${stamp}_ftleft`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.07,
+          y: 0.942,
+          width: 0.42,
+          text: 'Dokument-Fußzeile / Firma',
+          fontSize: 8.5,
+          color: mutedColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_ftright`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.55,
+          y: 0.942,
+          width: 0.31,
+          text: 'meine-website.de',
+          fontSize: 8.5,
+          textAlign: 'right',
+          color: mutedColor,
+          backgroundColor: 'transparent',
+        },
+        {
+          id: `text_${stamp}_ftpagenum`,
+          type: 'text',
+          pageNumber: currentPage,
+          x: 0.875,
+          y: 0.942,
+          width: 0.055,
+          text: pageStr,
+          fontSize: 9,
+          isBold: true,
+          textAlign: 'right',
+          color: accentColor,
+          backgroundColor: 'transparent',
+        }
+      );
+    } else if (kind === 'steps-3') {
+      const baseY = 0.56;
+      const colXs = [0.07, 0.37, 0.67];
+      const colW = 0.26;
+      const defaults = [
+        { num: '1', title: 'Erster Punkt', body: 'Kurze Beschreibung für den ersten Schritt oder Baustein.' },
+        { num: '2', title: 'Zweiter Punkt', body: 'Kurze Beschreibung für den zweiten Schritt oder Baustein.' },
+        { num: '3', title: 'Dritter Punkt', body: 'Kurze Beschreibung für den dritten Schritt oder Baustein.' },
+      ];
+
+      defaults.forEach((col, i) => {
+        const x = colXs[i];
+        added.push(
+          {
+            id: `text_${stamp}_num_${i}`,
+            type: 'text',
+            pageNumber: currentPage,
+            x,
+            y: baseY,
+            width: 0.08,
+            text: col.num,
+            fontSize: 28,
+            isBold: true,
+            color: accentColor,
+            backgroundColor: 'transparent',
+          },
+          {
+            id: `text_${stamp}_title_${i}`,
+            type: 'text',
+            pageNumber: currentPage,
+            x,
+            y: baseY + 0.055,
+            width: colW,
+            text: col.title,
+            fontSize: 13,
+            isBold: true,
+            color: titleColor,
+            backgroundColor: 'transparent',
+          },
+          {
+            id: `text_${stamp}_body_${i}`,
+            type: 'text',
+            pageNumber: currentPage,
+            x,
+            y: baseY + 0.085,
+            width: colW,
+            text: col.body,
+            fontSize: 10.5,
+            color: bodyColor,
+            backgroundColor: 'transparent',
+            lineHeight: 1.4,
+          }
+        );
+      });
+    } else {
+      const baseY = 0.38;
+      const colXs = [0.07, 0.52];
+      const boxW = 0.41;
+      const boxH = 0.125;
+      const defaults = [
+        { kicker: 'OPTION A', body: 'Kurze Erklärung oder wichtiger Hinweis für die linke Info-Box.' },
+        { kicker: 'OPTION B', body: 'Kurze Erklärung oder wichtiger Hinweis für die rechte Info-Box.' },
+      ];
+
+      defaults.forEach((card, i) => {
+        const x = colXs[i];
+        added.push(
+          {
+            id: `shape_${stamp}_box_${i}`,
+            type: 'shape',
+            shapeType: 'rect',
+            pageNumber: currentPage,
+            x,
+            y: baseY,
+            width: boxW,
+            height: boxH,
+            color: borderColor,
+            strokeWidth: 1.2,
+            isFilled: true,
+            fillColor: boxFill,
+            fillOpacity: isDark ? 55 : 90,
+            borderRadius: 6,
+          },
+          {
+            id: `text_${stamp}_kicker_${i}`,
+            type: 'text',
+            pageNumber: currentPage,
+            x: x + 0.02,
+            y: baseY + 0.018,
+            width: boxW - 0.04,
+            text: card.kicker,
+            fontSize: 9.5,
+            isBold: true,
+            letterSpacing: 1.5,
+            color: accentColor,
+            backgroundColor: 'transparent',
+          },
+          {
+            id: `text_${stamp}_cardbody_${i}`,
+            type: 'text',
+            pageNumber: currentPage,
+            x: x + 0.02,
+            y: baseY + 0.045,
+            width: boxW - 0.04,
+            text: card.body,
+            fontSize: 11,
+            color: titleColor,
+            backgroundColor: 'transparent',
+            lineHeight: 1.4,
+          }
+        );
+      });
+    }
+
+    pushAnnotationsChange((prev) => [...prev, ...added]);
+    if (added[0]) setSelectedAnnId(added[0].id);
+    setActiveTool('select');
+  };
+
   // Duplicate an existing annotation
   const handleDuplicateAnnotation = (ann: Annotation) => {
     if (ann.type === 'drawing') return;
@@ -2520,6 +3130,114 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 <span className="truncate">Einfügen</span>
               </button>
             </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+              Layout-Bausteine (1-Klick)
+            </div>
+            <button
+              type="button"
+              onClick={() => handleInsertLayoutBlock('chapter-header')}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-amber-50 text-slate-800 border border-slate-200 hover:border-amber-300 transition cursor-pointer text-left"
+              title="Große Kapitelzahl (01), Überschrift, Untertitel & Akzent-Trennlinie"
+            >
+              <Hash size={14} className="text-amber-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate">Kapitel-Kopf (01 | Titel)</div>
+                <div className="text-[10px] font-normal text-slate-400 truncate">Zahl, Titel &amp; Trennlinie</div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleInsertLayoutBlock('prompt-box')}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-amber-50 text-slate-800 border border-slate-200 hover:border-amber-300 transition cursor-pointer text-left"
+              title="Prompt- oder Hinweis-Box mit farbigem Akzentbalken links"
+            >
+              <Terminal size={14} className="text-amber-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate">Prompt- / Hinweis-Box</div>
+                <div className="text-[10px] font-normal text-slate-400 truncate">Kasten mit Akzentbalken links</div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleInsertLayoutBlock('feature-card')}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-sky-50 text-slate-800 border border-slate-200 hover:border-sky-300 transition cursor-pointer text-left"
+              title="Gerahmte Feature-Karte mit Badge, Titel, Text, Prompt-Box & Link"
+            >
+              <CreditCard size={14} className="text-sky-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate">Feature-Karte (mit Badge)</div>
+                <div className="text-[10px] font-normal text-slate-400 truncate">Badge, Text, Box &amp; Link</div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleInsertLayoutBlock('link-row')}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-sky-50 text-slate-800 border border-slate-200 hover:border-sky-300 transition cursor-pointer text-left"
+              title="Zeile mit Trennlinie, Nummer, Titel & farbigem Pill-Button rechts"
+            >
+              <ExternalLink size={14} className="text-sky-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate">Link-Zeile (mit Pill-Button)</div>
+                <div className="text-[10px] font-normal text-slate-400 truncate">Titel links + Button rechts</div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleInsertLayoutBlock('steps-3')}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-amber-50 text-slate-800 border border-slate-200 hover:border-amber-300 transition cursor-pointer text-left"
+              title="Setzt 3 perfekt ausgerichtete Spalten mit großen Zahlen (1, 2, 3), Überschriften & Beschreibung auf die Seite"
+            >
+              <Columns3 size={14} className="text-amber-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate">3-Spalten-Schritte (1 · 2 · 3)</div>
+                <div className="text-[10px] font-normal text-slate-400 truncate">3 Spalten exakt auf einer Linie</div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleInsertLayoutBlock('cards-2')}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-sky-50 text-slate-800 border border-slate-200 hover:border-sky-300 transition cursor-pointer text-left"
+              title="Setzt 2 gleich breite, gerahmte Info-Boxen nebeneinander auf die Seite"
+            >
+              <Columns2 size={14} className="text-sky-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate">2-Spalten-Info-Boxen</div>
+                <div className="text-[10px] font-normal text-slate-400 truncate">Zwei gerahmte Karten nebeneinander</div>
+              </div>
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+              Kopf- &amp; Fußzeilen
+            </div>
+            <button
+              type="button"
+              onClick={() => handleInsertLayoutBlock('header-footer')}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-indigo-50 text-slate-800 border border-slate-200 hover:border-indigo-300 transition cursor-pointer text-left"
+              title="Fügt frei bearbeitbare Kopf- und Fußzeilen mit Trennlinie & Seitenzahl direkt auf dieser Seite ein"
+            >
+              <PanelTop size={14} className="text-indigo-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate">Kopf- &amp; Fußzeile (diese Seite)</div>
+                <div className="text-[10px] font-normal text-slate-400 truncate">Frei gestaltbar im Editorial-Stil</div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsDecorationsModalOpen(true)}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50/70 hover:bg-indigo-100/80 text-indigo-900 border border-indigo-200/80 transition cursor-pointer text-left"
+              title="Kopf-/Fußzeilen, Seitenzahlen & Wasserzeichen automatisch auf allen Seiten gleichzeitig einfügen"
+            >
+              <Hash size={14} className="text-indigo-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate">Auf alle Seiten anwenden…</div>
+                <div className="text-[10px] font-normal text-indigo-700/80 truncate">Automatische Seitenzahlen &amp; Kopf-/Fußzeile</div>
+              </div>
+            </button>
           </div>
         </div>
       );
