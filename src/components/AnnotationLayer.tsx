@@ -48,6 +48,8 @@ import {
   Strikethrough,
   Highlighter,
   ChevronDown,
+  Group,
+  Ungroup,
 } from 'lucide-react';
 import {
   TextAnnotation,
@@ -129,6 +131,10 @@ interface AnnotationLayerProps {
   onDuplicateAnnotation?: (ann: Annotation) => void;
   onReorderAnnotation?: (id: string, action: 'bringToFront' | 'sendToBack') => void;
   onEditTextArt?: (art: TextArtAnnotation) => void;
+  /** Batch-Update für gemeinsames Verschieben, Gruppieren, Duplizieren & Löschen (1 Undo-Schritt) */
+  onBatchUpdateAnnotations?: (updater: (prev: Annotation[]) => Annotation[]) => void;
+  /** Erlaubt das Aufziehen eines Auswahlrahmens mit der Maus (im Auswählen-Modus) */
+  allowMarquee?: boolean;
   selectedAnnotationId: string | null;
   onSelectAnnotation: (id: string | null) => void;
   /** Gerenderte PDF-Seite für die Vorschau von Verpixeln/Weichzeichnen */
@@ -1507,6 +1513,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
   onDuplicateAnnotation,
   onReorderAnnotation,
   onEditTextArt,
+  onBatchUpdateAnnotations,
+  allowMarquee = false,
   selectedAnnotationId,
   onSelectAnnotation,
   pageCanvas = null,
@@ -1516,6 +1524,23 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
 
   const [guides, setGuides] = useState<GuidePosition>({});
   const [openRedactionColorId, setOpenRedactionColorId] = useState<string | null>(null);
+  // Mehrfachauswahl & Gruppen-Status
+  const [multiSelectedIds, setMultiSelectedIds] = useState<string[]>([]);
+  const [marquee, setMarquee] = useState<{
+    startX: number;
+    startY: number;
+    curX: number;
+    curY: number;
+    active: boolean;
+  } | null>(null);
+  const [multiDrag, setMultiDrag] = useState<{
+    startX: number;
+    startY: number;
+    items: { id: string; x: number; y: number }[];
+    bounds: { x: number; y: number; width: number; height: number };
+    targets: ReturnType<typeof alignmentTargets>;
+  } | null>(null);
+  const suppressNextBgClickRef = useRef(false);
   // Dragging state
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [dragStartPos, setDragStartPos] = useState<{
@@ -1562,6 +1587,212 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
 
   const pageAnnotations = annotations.filter((a) => a.pageNumber === pageNumber);
 
+  // Hilfsfunktion: normalisierte Box (0..1) für jedes Element ermitteln
+  const getAnnotationNormBox = (obj: Annotation): { x: number; y: number; width: number; height: number } | null => {
+    if (obj.type === 'drawing') return null;
+    if (obj.type === 'text') {
+      const origin = containerRef.current?.getBoundingClientRect();
+      const el = containerRef.current?.querySelector(`[data-text-ann-id="${obj.id}"]`) as HTMLElement | null;
+      if (origin && el && pageWidth > 0 && pageHeight > 0) {
+        const r = el.getBoundingClientRect();
+        return {
+          x: (r.left - origin.left) / pageWidth,
+          y: (r.top - origin.top) / pageHeight,
+          width: Math.max(0.03, r.width / pageWidth),
+          height: Math.max(0.02, r.height / pageHeight),
+        };
+      }
+      const lines = (obj.text || ' ').split('\n').length;
+      const approxH = Math.max(0.028, (lines * (obj.fontSize || 14) * (obj.lineHeight || 1.4)) / Math.max(1, pageHeight));
+      return { x: obj.x, y: obj.y, width: obj.width || 0.25, height: approxH };
+    }
+    if (obj.type === 'note') {
+      return { x: obj.x, y: obj.y, width: 0.04, height: 0.04 };
+    }
+    return { x: obj.x, y: obj.y, width: obj.width, height: obj.height };
+  };
+
+  useEffect(() => {
+    setMultiSelectedIds([]);
+  }, [pageNumber]);
+
+  useEffect(() => {
+    if (selectedAnnotationId) {
+      setMultiSelectedIds((prev) => (prev.length > 1 && prev.includes(selectedAnnotationId) ? prev : []));
+    }
+  }, [selectedAnnotationId]);
+
+  const activeMultiIds = multiSelectedIds.filter((id) => pageAnnotations.some((a) => a.id === id));
+  const multiSelectedAnns = activeMultiIds
+    .map((id) => pageAnnotations.find((a) => a.id === id))
+    .filter((a): a is Annotation => Boolean(a && a.type !== 'drawing'));
+
+  const sharedGroupId: string | null = (() => {
+    if (multiSelectedAnns.length < 2) return null;
+    const firstGid = (multiSelectedAnns[0] as any).groupId as string | undefined;
+    if (!firstGid) return null;
+    return multiSelectedAnns.every((a) => (a as any).groupId === firstGid) ? firstGid : null;
+  })();
+
+  const combinedMultiBounds = (() => {
+    if (multiSelectedAnns.length < 2) return null;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const a of multiSelectedAnns) {
+      const b = getAnnotationNormBox(a);
+      if (!b) continue;
+      minX = Math.min(minX, b.x);
+      minY = Math.min(minY, b.y);
+      maxX = Math.max(maxX, b.x + b.width);
+      maxY = Math.max(maxY, b.y + b.height);
+    }
+    if (!Number.isFinite(minX)) return null;
+    return { x: minX, y: minY, width: Math.max(0.02, maxX - minX), height: Math.max(0.02, maxY - minY) };
+  })();
+
+  const applyBatch = (updater: (prev: Annotation[]) => Annotation[]) => {
+    if (onBatchUpdateAnnotations) {
+      onBatchUpdateAnnotations(updater);
+    } else {
+      const next = updater(annotations);
+      for (const item of next) {
+        const prev = annotations.find((a) => a.id === item.id);
+        if (prev && prev !== item) onUpdateAnnotation(item);
+      }
+    }
+  };
+
+  const handleGroupSelected = () => {
+    if (activeMultiIds.length < 2) return;
+    const newGroupId = `grp_${Date.now()}`;
+    const idSet = new Set(activeMultiIds);
+    applyBatch((prev) =>
+      prev.map((a) => (idSet.has(a.id) && a.type !== 'drawing' ? ({ ...a, groupId: newGroupId } as Annotation) : a))
+    );
+  };
+
+  const handleUngroupSelected = () => {
+    if (activeMultiIds.length < 2) return;
+    const idSet = new Set(activeMultiIds);
+    applyBatch((prev) =>
+      prev.map((a) => {
+        if (!idSet.has(a.id) || a.type === 'drawing') return a;
+        const copy = { ...a } as any;
+        delete copy.groupId;
+        return copy as Annotation;
+      })
+    );
+  };
+
+  const handleDuplicateSelected = () => {
+    if (multiSelectedAnns.length < 2) return;
+    const stamp = Date.now();
+    const newGroupId = sharedGroupId ? `grp_${stamp}` : undefined;
+    const clones: Annotation[] = multiSelectedAnns.map((a, idx) => ({
+      ...(a as any),
+      id: `${a.type}_${stamp}_${idx}`,
+      x: Math.min(0.94, (a as any).x + 0.025),
+      y: Math.min(0.94, (a as any).y + 0.025),
+      ...(newGroupId ? { groupId: newGroupId } : {}),
+    }));
+    applyBatch((prev) => [...prev, ...clones]);
+    setMultiSelectedIds(clones.map((c) => c.id));
+    onSelectAnnotation(null);
+  };
+
+  const handleDeleteSelected = () => {
+    if (activeMultiIds.length < 2) return;
+    const idSet = new Set(activeMultiIds);
+    if (onBatchUpdateAnnotations) {
+      onBatchUpdateAnnotations((prev) => prev.filter((a) => !idSet.has(a.id)));
+    } else {
+      activeMultiIds.forEach((id) => onDeleteAnnotation(id));
+    }
+    setMultiSelectedIds([]);
+    onSelectAnnotation(null);
+  };
+
+  // Tastaturkürzel: Cmd+G (Gruppieren), Cmd+Shift+G (Aufheben), Entf (Löschen), Esc (Abwählen)
+  useEffect(() => {
+    if (activeMultiIds.length < 2) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inInput = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if (inInput) return;
+
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        if (e.shiftKey) handleUngroupSelected();
+        else handleGroupSelected();
+      } else if (e.key === 'Delete' || e.key === 'Backspace') {
+        e.preventDefault();
+        handleDeleteSelected();
+      } else if (e.key === 'Escape') {
+        setMultiSelectedIds([]);
+        onSelectAnnotation(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeMultiIds.join(','), sharedGroupId]);
+
+  const startMultiDrag = (e: React.PointerEvent, idsToDrag: string[]) => {
+    const idSet = new Set(idsToDrag);
+    const items = pageAnnotations
+      .filter((a) => idSet.has(a.id) && a.type !== 'drawing')
+      .map((a) => ({ id: a.id, x: (a as any).x as number, y: (a as any).y as number }));
+    if (items.length < 2) return;
+
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    const otherBoxes: { id: string; x: number; y: number; width: number; height: number }[] = [];
+    for (const a of pageAnnotations) {
+      const b = getAnnotationNormBox(a);
+      if (!b) continue;
+      if (idSet.has(a.id)) {
+        minX = Math.min(minX, b.x);
+        minY = Math.min(minY, b.y);
+        maxX = Math.max(maxX, b.x + b.width);
+        maxY = Math.max(maxY, b.y + b.height);
+      } else {
+        otherBoxes.push({ id: a.id, ...b });
+      }
+    }
+    if (!Number.isFinite(minX)) return;
+
+    setMultiDrag({
+      startX: e.clientX,
+      startY: e.clientY,
+      items,
+      bounds: { x: minX, y: minY, width: Math.max(0.02, maxX - minX), height: Math.max(0.02, maxY - minY) },
+      targets: alignmentTargets(otherBoxes),
+    });
+    try {
+      (e.currentTarget as Element).setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+  };
+
+  // Aufzieh-Rahmen (Marquee) auf leerer Seitenfläche starten
+  const handleMarqueePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!allowMarquee || e.button !== 0) return;
+    const origin = containerRef.current?.getBoundingClientRect();
+    if (!origin) return;
+    const sx = e.clientX - origin.left;
+    const sy = e.clientY - origin.top;
+    setMarquee({ startX: sx, startY: sy, curX: sx, curY: sy, active: false });
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      /* ignore */
+    }
+  };
+
   // Start dragging annotation
   const handlePointerDownDrag = (
     e: React.PointerEvent,
@@ -1576,6 +1807,58 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       | TableAnnotation
   ) => {
     e.stopPropagation();
+
+    // Shift+Klick: Element (oder ganze Gruppe) zur Mehrfachauswahl hinzufügen/entfernen
+    if (e.shiftKey) {
+      e.preventDefault();
+      const gid = ann.groupId;
+      const groupMembers = gid
+        ? pageAnnotations.filter((a) => a.type !== 'drawing' && (a as any).groupId === gid).map((a) => a.id)
+        : [ann.id];
+      const baseIds =
+        activeMultiIds.length > 0
+          ? activeMultiIds
+          : selectedAnnotationId
+          ? [selectedAnnotationId]
+          : [];
+      const set = new Set(baseIds);
+      const allPresent = groupMembers.every((id) => set.has(id));
+      if (allPresent) groupMembers.forEach((id) => set.delete(id));
+      else groupMembers.forEach((id) => set.add(id));
+      const next = Array.from(set);
+      if (next.length >= 2) {
+        setMultiSelectedIds(next);
+        onSelectAnnotation(null);
+      } else {
+        setMultiSelectedIds([]);
+        onSelectAnnotation(next[0] ?? null);
+      }
+      return;
+    }
+
+    // Alt+Klick: Einzelnes Element innerhalb einer Gruppe direkt bearbeiten
+    if (!e.altKey) {
+      if (activeMultiIds.length >= 2 && activeMultiIds.includes(ann.id)) {
+        e.preventDefault();
+        startMultiDrag(e, activeMultiIds);
+        return;
+      }
+
+      if (ann.groupId && selectedAnnotationId !== ann.id) {
+        const groupIds = pageAnnotations
+          .filter((a) => a.type !== 'drawing' && (a as any).groupId === ann.groupId)
+          .map((a) => a.id);
+        if (groupIds.length >= 2) {
+          e.preventDefault();
+          setMultiSelectedIds(groupIds);
+          onSelectAnnotation(null);
+          startMultiDrag(e, groupIds);
+          return;
+        }
+      }
+    }
+
+    setMultiSelectedIds([]);
     e.preventDefault();
     onSelectAnnotation(ann.id);
     setDraggingId(ann.id);
@@ -1761,6 +2044,45 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
 
   // Move handler for drag and all types of resize
   const handlePointerMove = (e: React.PointerEvent) => {
+    if (marquee) {
+      const origin = containerRef.current?.getBoundingClientRect();
+      if (!origin) return;
+      const cx = Math.max(0, Math.min(pageWidth, e.clientX - origin.left));
+      const cy = Math.max(0, Math.min(pageHeight, e.clientY - origin.top));
+      const moved = Math.hypot(cx - marquee.startX, cy - marquee.startY) > 5;
+      setMarquee((prev) => (prev ? { ...prev, curX: cx, curY: cy, active: prev.active || moved } : null));
+      return;
+    }
+
+    if (multiDrag) {
+      e.preventDefault();
+      const rawDx = (e.clientX - multiDrag.startX) / pageWidth;
+      const rawDy = (e.clientY - multiDrag.startY) / pageHeight;
+
+      const minX = 0;
+      const maxX = Math.max(0, 1.0 - multiDrag.bounds.width);
+      const minY = 0;
+      const maxY = Math.max(0, 1.0 - multiDrag.bounds.height);
+
+      const targets = guidesEnabled && !e.altKey ? multiDrag.targets : { x: [], y: [] };
+      const alignedX = alignAxis(multiDrag.bounds.x + rawDx, multiDrag.bounds.width, targets.x, pageWidth, minX, maxX);
+      const alignedY = alignAxis(multiDrag.bounds.y + rawDy, multiDrag.bounds.height, targets.y, pageHeight, minY, maxY);
+      setGuides({ x: alignedX.guide, y: alignedY.guide });
+
+      const dx = alignedX.position - multiDrag.bounds.x;
+      const dy = alignedY.position - multiDrag.bounds.y;
+      const startMap = new Map(multiDrag.items.map((it) => [it.id, it]));
+
+      applyBatch((prev) =>
+        prev.map((a) => {
+          const orig = startMap.get(a.id);
+          if (!orig || a.type === 'drawing') return a;
+          return { ...a, x: orig.x + dx, y: orig.y + dy } as Annotation;
+        })
+      );
+      return;
+    }
+
     if (draggingId && dragStartPos) {
       e.preventDefault();
       const deltaX = (e.clientX - dragStartPos.x) / pageWidth;
@@ -1900,6 +2222,60 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
   };
 
   const handlePointerUp = (e: React.PointerEvent) => {
+    if (marquee) {
+      try {
+        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch (_) {}
+      if (marquee.active && pageWidth > 0 && pageHeight > 0) {
+        const rx1 = Math.min(marquee.startX, marquee.curX) / pageWidth;
+        const ry1 = Math.min(marquee.startY, marquee.curY) / pageHeight;
+        const rx2 = Math.max(marquee.startX, marquee.curX) / pageWidth;
+        const ry2 = Math.max(marquee.startY, marquee.curY) / pageHeight;
+
+        const hitIds = new Set<string>();
+        for (const a of pageAnnotations) {
+          const b = getAnnotationNormBox(a);
+          if (!b) continue;
+          const overlaps = b.x <= rx2 && b.x + b.width >= rx1 && b.y <= ry2 && b.y + b.height >= ry1;
+          if (overlaps) {
+            hitIds.add(a.id);
+            const gid = (a as any).groupId as string | undefined;
+            if (gid) {
+              pageAnnotations
+                .filter((other) => other.type !== 'drawing' && (other as any).groupId === gid)
+                .forEach((other) => hitIds.add(other.id));
+            }
+          }
+        }
+        const ids = Array.from(hitIds);
+        suppressNextBgClickRef.current = true;
+        if (ids.length >= 2) {
+          setMultiSelectedIds(ids);
+          onSelectAnnotation(null);
+        } else if (ids.length === 1) {
+          setMultiSelectedIds([]);
+          onSelectAnnotation(ids[0]);
+        } else {
+          setMultiSelectedIds([]);
+          onSelectAnnotation(null);
+        }
+      } else {
+        setMultiSelectedIds([]);
+        onSelectAnnotation(null);
+      }
+      setMarquee(null);
+      return;
+    }
+
+    if (multiDrag) {
+      try {
+        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch (_) {}
+      setGuides({});
+      setMultiDrag(null);
+      return;
+    }
+
     if (draggingId) {
       try {
         (e.target as HTMLElement).releasePointerCapture(e.pointerId);
@@ -1939,7 +2315,110 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       onPointerCancel={handlePointerUp}
       onLostPointerCapture={handlePointerUp}
     >
-      {guidesEnabled && draggingId && <AlignmentGuides {...guides} />}
+      {/* Transparenter Hintergrund für Maus-Aufziehrahmen (Marquee-Auswahl) */}
+      {allowMarquee && (
+        <div
+          className="absolute inset-0 pointer-events-auto"
+          onPointerDown={handleMarqueePointerDown}
+          onClick={(e) => {
+            if (suppressNextBgClickRef.current) {
+              suppressNextBgClickRef.current = false;
+              e.stopPropagation();
+            } else {
+              setMultiSelectedIds([]);
+              onSelectAnnotation(null);
+            }
+          }}
+        />
+      )}
+
+      {guidesEnabled && (draggingId || multiDrag) && <AlignmentGuides {...guides} />}
+
+      {/* Sichtbarer blauer Maus-Aufziehrahmen */}
+      {marquee && marquee.active && (
+        <div
+          className="absolute pointer-events-none border-[1.5px] border-sky-500 bg-sky-500/15 rounded-xs z-50"
+          style={{
+            left: `${Math.min(marquee.startX, marquee.curX)}px`,
+            top: `${Math.min(marquee.startY, marquee.curY)}px`,
+            width: `${Math.abs(marquee.curX - marquee.startX)}px`,
+            height: `${Math.abs(marquee.curY - marquee.startY)}px`,
+          }}
+        />
+      )}
+
+      {/* Gemeinsamer Gruppen-/Mehrfachauswahl-Rahmen + Aktionsleiste */}
+      {combinedMultiBounds && activeMultiIds.length >= 2 && (
+        <div
+          style={{
+            position: 'absolute',
+            left: `${combinedMultiBounds.x * pageWidth - 6}px`,
+            top: `${combinedMultiBounds.y * pageHeight - 6}px`,
+            width: `${combinedMultiBounds.width * pageWidth + 12}px`,
+            height: `${combinedMultiBounds.height * pageHeight + 12}px`,
+            zIndex: 42,
+          }}
+          className="pointer-events-none rounded-lg border-2 border-dashed border-sky-500 bg-sky-500/[0.04]"
+        >
+          <div
+            className="pointer-events-auto absolute left-0 -top-11 flex items-center gap-1.5 rounded-xl bg-[#1D1D1F] text-white px-2.5 py-1.5 text-xs shadow-xl whitespace-nowrap z-50"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                if (e.button === 0) startMultiDrag(e, activeMultiIds);
+              }}
+              className="inline-flex items-center gap-1 text-[11px] font-bold text-sky-300 px-1.5 py-0.5 rounded-lg hover:bg-white/10 cursor-move"
+              title="Hier greifen oder beliebiges markiertes Element ziehen, um alles gemeinsam zu verschieben"
+            >
+              <Move size={12} />
+              <span>{sharedGroupId ? `Gruppe (${activeMultiIds.length})` : `${activeMultiIds.length} markiert`}</span>
+            </button>
+            <div className="w-[1px] h-3.5 bg-white/20" />
+            {sharedGroupId ? (
+              <button
+                type="button"
+                onClick={handleUngroupSelected}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold transition cursor-pointer"
+                title="Gruppe aufheben (Cmd+Shift+G)"
+              >
+                <Ungroup size={12} />
+                <span>Aufheben</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={handleGroupSelected}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold transition cursor-pointer"
+                title="Ausgewählte Elemente gruppieren (Cmd+G)"
+              >
+                <Group size={12} />
+                <span>Gruppieren</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleDuplicateSelected}
+              className="p-1 hover:bg-white/20 rounded-lg text-gray-200 hover:text-white transition cursor-pointer"
+              title="Komplette Auswahl duplizieren"
+            >
+              <Copy size={12} />
+            </button>
+            <button
+              type="button"
+              onClick={handleDeleteSelected}
+              className="p-1 hover:bg-rose-500 rounded-lg text-rose-300 hover:text-white transition cursor-pointer"
+              title="Alle markierten Elemente löschen (Entf)"
+            >
+              <Trash2 size={12} />
+            </button>
+          </div>
+        </div>
+      )}
+
       {pageAnnotations.map((ann) => {
         const isSelected = selectedAnnotationId === ann.id;
 

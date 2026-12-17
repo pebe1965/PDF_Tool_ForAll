@@ -20,6 +20,8 @@ export interface TextAnnotation {
   letterSpacing?: number;
   /** Zeilenabstand-Faktor (Standard 1.4, Bereich 1.0..2.2) */
   lineHeight?: number;
+  /** Gemeinsame Gruppen-ID zum gemeinsamen Verschieben */
+  groupId?: string;
 }
 
 export interface SignatureAnnotation {
@@ -31,6 +33,7 @@ export interface SignatureAnnotation {
   width: number; // normalized 0..1 relative to page width
   height: number; // normalized 0..1 relative to page height
   dataUrl: string; // PNG base64
+  groupId?: string;
 }
 
 export const IMAGE_CORNER_RADIUS = 6.5; // PDF points
@@ -56,6 +59,7 @@ export interface ImageAnnotation {
   borderWidth?: number;
   /** Weicher Schlagschatten */
   shadow?: boolean;
+  groupId?: string;
 }
 
 export interface HighlightAnnotation {
@@ -69,6 +73,7 @@ export interface HighlightAnnotation {
   color: string; // e.g. '#FACC15', '#4ADE80', '#F472B6', '#60A5FA'
   /** Stil: Textmarker (Standard), Unterstreichen oder Durchstreichen */
   style?: 'highlight' | 'underline' | 'strikeout';
+  groupId?: string;
 }
 
 export interface RedactionAnnotation {
@@ -94,6 +99,7 @@ export interface RedactionAnnotation {
   fillGradientAngle?: number;
   /** Deckkraft für Farbbalken in Prozent (0..100, Standard 100) */
   fillOpacity?: number;
+  groupId?: string;
 }
 
 export interface ShapePoint {
@@ -156,6 +162,7 @@ export interface ShapeAnnotation {
   arrowPoints?: ShapePoint[];
   /** Weiche Kurve durch Kontrollpunkte (true) oder gerade Segmente (false) */
   arrowCurved?: boolean;
+  groupId?: string;
 }
 
 export type PenToolKind = 'pen' | 'highlighter' | 'brush' | 'line';
@@ -200,6 +207,7 @@ export interface TextArtAnnotation {
   has3dShadow?: boolean;
   textAlign?: 'left' | 'center' | 'right';
   stretchToFit?: boolean; // true = fill full box (width & height), false = preserve aspect ratio
+  groupId?: string;
 }
 
 export type FormFieldKind = 'text' | 'checkbox' | 'dropdown' | 'date';
@@ -216,6 +224,7 @@ export interface FormTextAnnotation extends Omit<HighlightAnnotation, 'type' | '
   options?: string[];
   /** Standard-Häkchen für Checkbox */
   defaultChecked?: boolean;
+  groupId?: string;
 }
 
 export interface StickyNoteAnnotation {
@@ -228,6 +237,7 @@ export interface StickyNoteAnnotation {
   author?: string;
   color?: string; // e.g. '#FEF08A', '#BBF7D0', '#FBCFE8', '#BFDBFE'
   resolved?: boolean;
+  groupId?: string;
 }
 
 export interface TableAnnotation {
@@ -254,6 +264,7 @@ export interface TableAnnotation {
   fontSize: number; // 7..20
   /** Zeilenköpfe um -90° gedreht (z. B. Wochentage vertikal wie beim Meal Plan) */
   rotateRowHeaders?: boolean;
+  groupId?: string;
 }
 
 export type Annotation =

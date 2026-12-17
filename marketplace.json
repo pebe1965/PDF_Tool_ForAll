@@ -5,7 +5,7 @@
   "integrations": [
     {
       "module": "Bearbeiten & Signieren",
-      "description": "Aufgeräumter PDF-Arbeitsbereich mit linkem Werkzeug-Panel, Schnell-Leiste, rechter Seiten-/Ebenen-Leiste, iPad-Stift-Modus, Textfeldern, Haftnotizen, Unter-/Durchstreichen, Formularen (Checkbox, Dropdown, Datum), Unterschriften & WordArt."
+      "description": "Aufgeräumter PDF-Arbeitsbereich mit linkem Werkzeug-Panel, Schnell-Leiste, Mehrfachauswahl per Aufziehrahmen & Gruppieren, iPad-Stift-Modus, Textfeldern, Haftnotizen, Unter-/Durchstreichen, Formularen, Unterschriften & WordArt."
     },
     {
       "module": "Bilder, Videos & Schutz",

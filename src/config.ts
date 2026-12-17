@@ -1,5 +1,5 @@
 // App configuration for versions and update checks
-export const APP_VERSION = '1.49.0';
+export const APP_VERSION = '1.50.0';
 
 export const DEFAULT_GEMINI_MODEL: string = 'gemini-3.7-flash';
 

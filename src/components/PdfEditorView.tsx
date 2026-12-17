@@ -2079,8 +2079,10 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
       });
     }
 
-    pushAnnotationsChange((prev) => [...prev, ...added]);
-    if (added[0]) setSelectedAnnId(added[0].id);
+    const groupId = `grp_${stamp}`;
+    const grouped = added.map((a) => (a.type !== 'drawing' ? ({ ...a, groupId } as Annotation) : a));
+    pushAnnotationsChange((prev) => [...prev, ...grouped]);
+    if (grouped[0]) setSelectedAnnId(grouped[0].id);
     setActiveTool('select');
   };
 
@@ -4581,6 +4583,8 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                       onDuplicateAnnotation={handleDuplicateAnnotation}
                       onReorderAnnotation={handleReorderAnnotation}
                       onEditTextArt={handleEditTextArt}
+                      onBatchUpdateAnnotations={pushAnnotationsChange}
+                      allowMarquee={!isDrawingOverlayActive && activeTool === 'select'}
                       selectedAnnotationId={isDrawingOverlayActive ? null : selectedAnnId}
                       onSelectAnnotation={setSelectedAnnId}
                       pageCanvas={canvasRef.current}
