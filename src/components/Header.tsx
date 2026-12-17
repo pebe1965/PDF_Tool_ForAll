@@ -1,14 +1,15 @@
 import React from 'react';
-import { Home, FileEdit, FileStack, ShieldCheck, Sparkles, Settings, Wrench, Mail, Image as ImageIcon } from 'lucide-react';
+import { Home, FileText, ShieldCheck, Sparkles, Settings, Mail, Image as ImageIcon } from 'lucide-react';
 import { APP_VERSION } from '../config';
 import { UpdateNotification } from './UpdateNotification';
 
-export type AppTab = 'home' | 'editor' | 'merge' | 'tools' | 'images' | 'mail-signatures';
+export type AppTab = 'home' | 'pdf' | 'images' | 'mail-signatures';
 
 interface HeaderProps {
   activeTab: AppTab;
   onTabChange: (tab: AppTab) => void;
   hasActiveDocument?: boolean;
+  activeDocumentName?: string;
   onOpenAiAssistant?: () => void;
   onOpenSettings?: () => void;
 }
@@ -26,44 +27,26 @@ const NAV_ITEMS: {
   {
     id: 'home',
     label: 'Start',
-    title: 'Startseite & Übersicht',
+    title: 'Startseite & Schnellzugriff',
     icon: Home,
     dot: 'bg-slate-400',
     activeText: 'text-slate-900',
     activeRing: 'ring-slate-200/80',
   },
   {
-    id: 'editor',
-    label: 'PDF-Editor',
-    title: 'Bearbeiten & Signieren',
-    icon: FileEdit,
+    id: 'pdf',
+    label: 'PDF',
+    longSuffix: ' & Werkzeuge',
+    title: 'PDF bearbeiten, unterschreiben, zusammenführen, teilen, komprimieren & schützen',
+    icon: FileText,
     dot: 'bg-sky-500',
     activeText: 'text-sky-700',
     activeRing: 'ring-sky-200',
   },
   {
-    id: 'merge',
-    label: 'Zusammenführen',
-    longSuffix: ' & Sortieren',
-    title: 'Zusammenführen & Sortieren',
-    icon: FileStack,
-    dot: 'bg-indigo-500',
-    activeText: 'text-indigo-700',
-    activeRing: 'ring-indigo-200',
-  },
-  {
-    id: 'tools',
-    label: 'Werkzeuge',
-    longSuffix: ' & Business',
-    title: 'Werkzeuge & Business',
-    icon: Wrench,
-    dot: 'bg-emerald-500',
-    activeText: 'text-emerald-700',
-    activeRing: 'ring-emerald-200',
-  },
-  {
     id: 'images',
     label: 'Bilder',
+    longSuffix: ' & Videos',
     title: 'Bilder unkenntlich machen, stapelweise umbenennen & optimieren',
     icon: ImageIcon,
     dot: 'bg-rose-500',
@@ -85,23 +68,24 @@ export const Header: React.FC<HeaderProps> = ({
   activeTab,
   onTabChange,
   hasActiveDocument = false,
+  activeDocumentName,
   onOpenAiAssistant,
   onOpenSettings,
 }) => {
   return (
-    <header className="sticky top-0 z-30 select-none bg-white/88 backdrop-blur-md border-b border-slate-200/80">
+    <header className="sticky top-0 z-30 select-none bg-white/90 backdrop-blur-md border-b border-slate-200/80">
       {/* Feine Aurora-Farbsequenz am oberen Fensterrand */}
       <div className="h-[3px] w-full aurora-sequence-bar" />
 
-      <div className="min-h-[61px] flex-wrap py-2 lg:flex-nowrap px-4 sm:px-5 flex items-center justify-between gap-2">
+      <div className="min-h-[56px] flex-wrap py-1.5 lg:flex-nowrap px-4 sm:px-5 flex items-center justify-between gap-2">
         {/* Brand Logo & Name */}
         <button
           onClick={() => onTabChange('home')}
           className="flex items-center gap-2.5 flex-shrink-0 group text-left cursor-pointer focus:outline-none transition hover:opacity-90"
           title="Zur Startseite / Hauptmenü"
         >
-          <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-violet-500 text-white flex items-center justify-center shadow-md shadow-indigo-500/20 flex-shrink-0 group-hover:scale-105 transition">
-            <FileEdit size={18} />
+          <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-sky-500 via-indigo-500 to-violet-500 text-white flex items-center justify-center shadow-md shadow-indigo-500/20 flex-shrink-0 group-hover:scale-105 transition">
+            <FileText size={17} />
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -118,8 +102,8 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         </button>
 
-        {/* Main Mode Switcher Navigation with Color Sequences */}
-        <nav aria-label="Werkzeugbereiche" className="order-last flex w-full min-w-0 flex-wrap items-center lg:order-none lg:w-auto lg:flex-nowrap lg:overflow-x-auto bg-slate-900/[0.04] p-1 rounded-2xl border border-slate-200/70 gap-0.5">
+        {/* Main Mode Switcher Navigation (4 klare Hauptbereiche) */}
+        <nav aria-label="Werkzeugbereiche" className="order-last flex w-full min-w-0 flex-wrap items-center lg:order-none lg:w-auto lg:flex-nowrap bg-slate-900/[0.04] p-1 rounded-2xl border border-slate-200/70 gap-0.5">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -130,7 +114,7 @@ export const Header: React.FC<HeaderProps> = ({
                 onClick={() => onTabChange(item.id)}
                 aria-current={active ? 'page' : undefined}
                 title={item.title}
-                className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
                   active
                     ? `bg-white ${item.activeText} shadow-sm ring-1 ${item.activeRing}`
                     : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
@@ -141,12 +125,12 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="flex items-center gap-1.5">
                   <span>
                     {item.label}
-                    {item.longSuffix && <span className="hidden 2xl:inline">{item.longSuffix}</span>}
+                    {item.longSuffix && <span className="hidden xl:inline">{item.longSuffix}</span>}
                   </span>
-                  {item.id === 'editor' && hasActiveDocument && (
+                  {item.id === 'pdf' && hasActiveDocument && (
                     <span
                       className="w-1.5 h-1.5 rounded-full bg-sky-500 inline-block animate-pulse"
-                      title="Dokument aktiv geöffnet"
+                      title={activeDocumentName ? `Aktiv geöffnet: ${activeDocumentName}` : 'Dokument aktiv geöffnet'}
                     />
                   )}
                 </span>

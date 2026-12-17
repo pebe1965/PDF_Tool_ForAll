@@ -2,8 +2,10 @@ import React, { lazy, Suspense, useState } from 'react';
 import { Header, AppTab } from './components/Header';
 import { PdfEditorView } from './components/PdfEditorView';
 import { PdfMergeView } from './components/PdfMergeView';
-import { PdfToolsView } from './components/PdfToolsView';
+import { PdfToolsView, ToolSection } from './components/PdfToolsView';
+import { PdfPackageAView, PackageASection } from './components/PdfPackageAView';
 import { SettingsModal } from './components/SettingsModal';
+import { PdfWorkspaceMode } from './lib/pdfToolRegistry';
 
 const ImagesHubView = lazy(() => import('./components/ImagesHubView').then(
   module => ({ default: module.ImagesHubView }),
@@ -15,6 +17,7 @@ const MailSignaturesView = lazy(() => import('./components/MailSignaturesView').
 
 export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [pdfWorkspaceMode, setPdfWorkspaceMode] = useState<PdfWorkspaceMode>('editor');
   const [sharedPdfBytes, setSharedPdfBytes] = useState<ArrayBuffer | null>(null);
   const [sharedFileName, setSharedFileName] = useState<string>('Dokument.pdf');
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
@@ -26,19 +29,24 @@ export function App() {
   const [pendingToolFile, setPendingToolFile] = useState<{ file: File; section?: 'einvoice' | 'split' } | null>(null);
   if (activeTab === 'images' && !imagesVisited) setImagesVisited(true);
 
+  const openPdfInMode = (mode: PdfWorkspaceMode) => {
+    setPdfWorkspaceMode(mode);
+    setActiveTab('pdf');
+  };
+
   // Intelligente Dateierkennung von der Startseite: Mehrere Dateien → Merge, Bild → Bilder, XML → E-Rechnung
   const handleSmartRouteFiles = (files: File[]): boolean => {
     if (files.length === 0) return false;
     if (files.length > 1) {
       setPendingMergeFiles(files);
-      setActiveTab('merge');
+      openPdfInMode('merge');
       return true;
     }
     const f = files[0];
     const lower = f.name.toLowerCase();
     if (lower.endsWith('.xml')) {
       setPendingToolFile({ file: f, section: 'einvoice' });
-      setActiveTab('tools');
+      openPdfInMode('einvoice');
       return true;
     }
     if (f.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|heic|heif)$/i.test(lower)) {
@@ -60,63 +68,91 @@ export function App() {
   const handleSyncToEditor = (bytes: ArrayBuffer, fileName: string) => {
     setSharedPdfBytes(bytes);
     setSharedFileName(fileName);
-    setActiveTab('editor');
+    setPdfWorkspaceMode('editor');
+    setActiveTab('pdf');
+  };
+
+  const renderNonEditorPdfView = () => {
+    if (pdfWorkspaceMode === 'merge') {
+      return (
+        <PdfMergeView
+          sharedPdfBytes={sharedPdfBytes}
+          sharedFileName={sharedFileName}
+          onSyncToEditor={handleSyncToEditor}
+          onGoHome={() => setActiveTab('home')}
+          incomingFiles={pendingMergeFiles}
+          onConsumeIncomingFiles={() => setPendingMergeFiles(null)}
+          embedded
+        />
+      );
+    }
+    if (pdfWorkspaceMode === 'protect' || pdfWorkspaceMode === 'page_layout' || pdfWorkspaceMode === 'sanitize') {
+      return (
+        <PdfPackageAView
+          section={pdfWorkspaceMode as PackageASection}
+          sharedPdfBytes={sharedPdfBytes}
+          sharedFileName={sharedFileName}
+          onSyncToEditor={handleSyncToEditor}
+        />
+      );
+    }
+    if (pdfWorkspaceMode !== 'editor') {
+      return (
+        <PdfToolsView
+          sharedPdfBytes={sharedPdfBytes}
+          sharedFileName={sharedFileName}
+          onSyncToEditor={handleSyncToEditor}
+          onGoHome={() => setActiveTab('home')}
+          incomingFile={pendingToolFile}
+          onConsumeIncomingFile={() => setPendingToolFile(null)}
+          externalSection={pdfWorkspaceMode as ToolSection}
+          embedded
+        />
+      );
+    }
+    return null;
   };
 
   return (
     <div className="min-h-screen flex flex-col aurora-app-bg text-[#1D1D1F]">
       <Header
         activeTab={activeTab}
-        onTabChange={setActiveTab}
+        onTabChange={(tab) => {
+          setActiveTab(tab);
+        }}
         hasActiveDocument={Boolean(sharedPdfBytes)}
+        activeDocumentName={sharedFileName}
         onOpenAiAssistant={() => {
-          setActiveTab('editor');
+          setPdfWorkspaceMode('editor');
+          setActiveTab('pdf');
           setIsAiModalOpen(true);
         }}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
       <main className="flex-1 overflow-hidden relative">
-        {/* Keep views mounted and toggle visibility so no user state or uploads are lost */}
-        <div className={`h-full w-full ${activeTab === 'home' || activeTab === 'editor' ? 'block' : 'hidden'}`}>
+        {/* Keep PDF workspace mounted so open document, annotations and undo history stay intact */}
+        <div className={`h-full w-full ${activeTab === 'home' || activeTab === 'pdf' ? 'block' : 'hidden'}`}>
           <PdfEditorView
             sharedPdfBytes={sharedPdfBytes}
             sharedFileName={sharedFileName}
             onPdfUpdate={handleEditorPdfUpdate}
-            onOpenMergeTab={() => setActiveTab('merge')}
-            onOpenToolsTab={() => setActiveTab('tools')}
+            workspaceMode={pdfWorkspaceMode}
+            onChangeWorkspaceMode={openPdfInMode}
+            nonEditorContent={renderNonEditorPdfView()}
+            onOpenMergeTab={() => openPdfInMode('merge')}
+            onOpenToolsTab={(section?: ToolSection) => openPdfInMode(section || 'split')}
             onOpenMailSignatures={() => setActiveTab('mail-signatures')}
             onOpenImages={() => setActiveTab('images')}
             onSmartRouteFiles={handleSmartRouteFiles}
-            isActive={activeTab === 'home' || activeTab === 'editor'}
+            isActive={activeTab === 'home' || activeTab === 'pdf'}
             onGoHome={() => setActiveTab('home')}
             isHomeView={activeTab === 'home'}
-            onGoToEditor={() => setActiveTab('editor')}
+            onGoToEditor={() => openPdfInMode('editor')}
             isAiModalOpen={isAiModalOpen}
             onToggleAiModal={setIsAiModalOpen}
           />
         </div>
 
-        <div className={`h-full w-full ${activeTab === 'merge' ? 'block' : 'hidden'}`}>
-          <PdfMergeView
-            sharedPdfBytes={sharedPdfBytes}
-            sharedFileName={sharedFileName}
-            onSyncToEditor={handleSyncToEditor}
-            onGoHome={() => setActiveTab('home')}
-            incomingFiles={pendingMergeFiles}
-            onConsumeIncomingFiles={() => setPendingMergeFiles(null)}
-          />
-        </div>
-
-        <div className={`h-full w-full ${activeTab === 'tools' ? 'block' : 'hidden'}`}>
-          <PdfToolsView
-            sharedPdfBytes={sharedPdfBytes}
-            sharedFileName={sharedFileName}
-            onSyncToEditor={handleSyncToEditor}
-            onGoHome={() => setActiveTab('home')}
-            incomingFile={pendingToolFile}
-            onConsumeIncomingFile={() => setPendingToolFile(null)}
-          />
-        </div>
         {imagesVisited && (
           <div className={activeTab === 'images' ? 'absolute inset-0' : 'hidden'}>
             <Suspense fallback={<p className="p-6">Bilder-Bereich wird geladen …</p>}>

@@ -5,7 +5,7 @@
   "integrations": [
     {
       "module": "Bearbeiten & Signieren",
-      "description": "Farbcodierte Oberfläche mit echten Seitenvorschauen, 1-Klick-Stift-Modus fürs iPad (Apple Pencil, Radiergummi, Lineal, Lineaturen & Form-Erkennung), drehbaren Textfeldern, Unterschriften und WordArt."
+      "description": "Aufgeräumter PDF-Arbeitsbereich mit linkem Werkzeug-Panel samt Suche, schwebender Schnell-Leiste, rechter Seiten-/Ebenen-/Design-Leiste, 1-Klick-Stift-Modus fürs iPad (Apple Pencil), drehbaren Textfeldern, Unterschriften und WordArt."
     },
     {
       "module": "Bilder, Videos & Schutz",
@@ -20,8 +20,8 @@
       "description": "Mehrere PDFs und Bilder vereinen, Seiten per Drag & Drop sortieren, im Vorschau-Popup im Detail prüfen, drehen und löschen."
     },
     {
-      "module": "Werkzeuge & Business",
-      "description": "PDFs visuell per Schere zwischen den Seiten teilen, komprimieren, E-Rechnungen (ZUGFeRD/XRechnung) auslesen und nach Excel exportieren, Dokumente vergleichen und PDFs in Bilder umwandeln."
+      "module": "Werkzeuge, Schutz & Business",
+      "description": "PDFs visuell teilen, zuschneiden, auf DIN A4 vereinheitlichen, als 2-auf-1/4-auf-1 drucken, mit Passwort schützen oder entsperren, per 1-Klick bereinigen, Anhänge verwalten, komprimieren, E-Rechnungen auslesen und vergleichen."
     },
     {
       "module": "E-Mail-Signaturen",

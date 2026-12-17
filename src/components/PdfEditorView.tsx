@@ -68,9 +68,26 @@ import {
   Layers,
   Table2,
   Minus,
+  Scissors,
+  Minimize2,
+  FileSpreadsheet,
+  GitCompare,
+  PanelRightClose,
+  BookOpen,
+  Lock,
+  Crop,
+  Paperclip,
 } from 'lucide-react';
 import { pdfjsLib } from '../lib/pdfWorker';
 import { AnnotationLayer } from './AnnotationLayer';
+import { PdfLeftToolsPanel } from './PdfLeftToolsPanel';
+import { PdfFloatingQuickBar } from './PdfFloatingQuickBar';
+import {
+  EditorSubPanelId,
+  PdfToolDefinition,
+  PdfWorkspaceMode,
+} from '../lib/pdfToolRegistry';
+import type { ToolSection } from './PdfToolsView';
 import { getLastPdfRedactionMethod, PDF_REDACTION_DEFAULT_STRENGTH } from '../lib/imageEngine';
 import { SignatureModal } from './SignatureModal';
 import { StampModal } from './StampModal';
@@ -137,8 +154,11 @@ interface PdfEditorViewProps {
   sharedPdfBytes: ArrayBuffer | null;
   sharedFileName: string;
   onPdfUpdate: (bytes: ArrayBuffer, fileName: string) => void;
+  workspaceMode?: PdfWorkspaceMode;
+  onChangeWorkspaceMode?: (mode: PdfWorkspaceMode) => void;
+  nonEditorContent?: React.ReactNode;
   onOpenMergeTab?: () => void;
-  onOpenToolsTab?: () => void;
+  onOpenToolsTab?: (section?: ToolSection) => void;
   onOpenMailSignatures?: () => void;
   onOpenImages?: () => void;
   onSmartRouteFiles?: (files: File[]) => boolean;
@@ -158,12 +178,15 @@ type EditorTool =
   | 'add-redaction'
   | 'draw-freehand';
 
-type ToolbarCategory = 'text' | 'shapes' | 'media' | 'design' | 'protect';
+type RightRailPanel = 'none' | 'pages' | 'layers' | 'design';
 
 export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   sharedPdfBytes,
   sharedFileName,
   onPdfUpdate,
+  workspaceMode = 'editor',
+  onChangeWorkspaceMode,
+  nonEditorContent,
   onOpenMergeTab,
   onOpenToolsTab,
   onOpenMailSignatures,
@@ -196,7 +219,8 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
   const [isDecorationsModalOpen, setIsDecorationsModalOpen] = useState(false);
   const [pageRaster, setPageRaster] = useState<HTMLCanvasElement | null>(null);
-  const [isBackgroundModalOpen, setIsBackgroundModalOpen] = useState(false);
+  const [rightPanel, setRightPanel] = useState<RightRailPanel>('pages');
+  const isBackgroundModalOpen = rightPanel === 'layers' || rightPanel === 'design';
   const [designSidebarTab, setDesignSidebarTab] = useState<DesignSidebarTab>('color');
   const [selectedMotifIndex, setSelectedMotifIndex] = useState<number>(-1);
   const [motifEditOnPage, setMotifEditOnPage] = useState<boolean>(false);
@@ -206,10 +230,12 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   const [editingTextArt, setEditingTextArt] = useState<TextArtAnnotation | null>(null);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [isDocSwitcherOpen, setIsDocSwitcherOpen] = useState(false);
-  const [isDesignShapesOpen, setIsDesignShapesOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [lastAutoSavedAt, setLastAutoSavedAt] = useState<Date | null>(null);
-  const [activeCategory, setActiveCategory] = useState<ToolbarCategory | null>(null);
+  const [leftPanelCollapsed, setLeftPanelCollapsed] = useState<boolean>(
+    () => localStorage.getItem('pdf_tool_left_panel_collapsed') === 'on'
+  );
+  const [leftSubPanel, setLeftSubPanel] = useState<EditorSubPanelId | null>(null);
   const [internalIsAiModalOpen, setInternalIsAiModalOpen] = useState(false);
 
   // Detected interactive AcroForm fields
@@ -2255,8 +2281,444 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     }
   };
 
+  const toggleLeftPanelCollapsed = () => {
+    setLeftPanelCollapsed((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('pdf_tool_left_panel_collapsed', next ? 'on' : 'off');
+      } catch (_) {}
+      return next;
+    });
+  };
+
+  const toggleRightPanel = (target: Exclude<RightRailPanel, 'none'>) => {
+    setRightPanel((prev) => {
+      if (prev === target) {
+        if (target === 'design' || target === 'layers') {
+          setMotifEditOnPage(false);
+          setSelectedMotifIndex(-1);
+        }
+        return 'none';
+      }
+      if (target === 'layers') {
+        setDesignSidebarTab('layers');
+        setMotifEditOnPage(false);
+      } else if (target === 'design') {
+        if (designSidebarTab === 'layers') setDesignSidebarTab('color');
+      } else {
+        setMotifEditOnPage(false);
+        setSelectedMotifIndex(-1);
+      }
+      return target;
+    });
+  };
+
+  const handleSelectLeftTool = (tool: PdfToolDefinition) => {
+    if (tool.workspaceMode) {
+      setLeftSubPanel(null);
+      onChangeWorkspaceMode?.(tool.workspaceMode);
+      return;
+    }
+
+    if (workspaceMode !== 'editor') {
+      onChangeWorkspaceMode?.('editor');
+    }
+
+    if (tool.editorSubPanel) {
+      setLeftPanelCollapsed(false);
+      setLeftSubPanel(tool.editorSubPanel);
+      if (tool.id === 'text') setActiveTool('add-text');
+      if (tool.id === 'redact') setActiveTool('add-redaction');
+      return;
+    }
+
+    switch (tool.id) {
+      case 'sketch':
+        enterSketchMode();
+        break;
+      case 'sign':
+        setIsSignatureModalOpen(true);
+        break;
+      case 'stamp':
+        setIsStampModalOpen(true);
+        break;
+      case 'image':
+        document.getElementById('image-upload-editor')?.click();
+        break;
+      case 'form-fill':
+        if (formFields.length > 0) {
+          setIsFormModalOpen(true);
+        } else {
+          alert('Dieses PDF enthält keine interaktiven Formularfelder. Mit „Formularfeld anlegen“ kannst du eigene Felder platzieren.');
+        }
+        break;
+      case 'form-add':
+        setActiveTool(activeTool === 'add-form' ? 'select' : 'add-form');
+        break;
+      case 'decorations':
+        setIsDecorationsModalOpen(true);
+        break;
+      case 'redact-search':
+        if (pdfDoc) setIsRedactSearchOpen(true);
+        break;
+      case 'design':
+        setDesignSidebarTab('color');
+        setRightPanel('design');
+        break;
+      case 'ai':
+        setAiOpen(true);
+        break;
+      default:
+        break;
+    }
+  };
+
+  const getLeftSubPanelTitle = (): string => {
+    if (leftSubPanel === 'text') return 'Text, Listen & WordArt';
+    if (leftSubPanel === 'shapes') return 'Formen, Marker & Tabellen';
+    if (leftSubPanel === 'protect') return 'Schützen & Schwärzen';
+    return 'Werkzeuge';
+  };
+
+  const renderLeftSubPanelContent = (): React.ReactNode => {
+    if (leftSubPanel === 'text') {
+      return (
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              aria-pressed={activeTool === 'add-text'}
+              onClick={() => setActiveTool(activeTool === 'add-text' ? 'select' : 'add-text')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                activeTool === 'add-text'
+                  ? 'bg-[#0071E3] text-white border-[#0071E3] shadow-sm'
+                  : 'bg-white text-[#1D1D1F] border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 hover:text-sky-700'
+              }`}
+            >
+              <Type size={15} />
+              <span>Textfeld auf Seite setzen</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setEditingTextArt(null);
+                setIsTextArtModalOpen(true);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-sky-50 to-indigo-50 hover:from-sky-100 hover:to-indigo-100 text-sky-700 border border-sky-200/80 transition cursor-pointer"
+            >
+              <Sparkles size={15} />
+              <span>TextArt &amp; WordArt Studio</span>
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+              Textbausteine
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleInsertListTemplate('heading')}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 transition cursor-pointer"
+              >
+                <Heading1 size={14} className="text-slate-600 shrink-0" />
+                <span className="truncate">Überschrift</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertListTemplate('checklist')}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/70 transition cursor-pointer"
+              >
+                <ListChecks size={14} className="text-emerald-600 shrink-0" />
+                <span className="truncate">Checkliste</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertListTemplate('bullet')}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 transition cursor-pointer"
+              >
+                <List size={14} className="text-sky-600 shrink-0" />
+                <span className="truncate">Aufzählung</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertListTemplate('numbered')}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 transition cursor-pointer"
+              >
+                <ListOrdered size={14} className="text-sky-600 shrink-0" />
+                <span className="truncate">Nummeriert</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertListTemplate('date')}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 transition cursor-pointer"
+              >
+                <Calendar size={14} className="text-slate-600 shrink-0" />
+                <span className="truncate">Tagesdatum</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePasteFromToolbar}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 transition cursor-pointer"
+                title="Kopierten Text aus der Zwischenablage einfügen (Cmd+V / Strg+V)"
+              >
+                <ClipboardPaste size={14} className="text-slate-600 shrink-0" />
+                <span className="truncate">Einfügen</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (leftSubPanel === 'shapes') {
+      return (
+        <div className="space-y-3">
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              aria-pressed={activeTool === 'add-highlight'}
+              onClick={() =>
+                setActiveTool(activeTool === 'add-highlight' ? 'select' : 'add-highlight')
+              }
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                activeTool === 'add-highlight'
+                  ? 'bg-amber-400 text-amber-950 border-amber-500 shadow-sm'
+                  : 'bg-white text-slate-800 border-slate-200 hover:border-amber-400 hover:bg-amber-50'
+              }`}
+            >
+              <Highlighter size={15} />
+              <span>Textmarker setzen</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={enterSketchMode}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/80 transition cursor-pointer"
+            >
+              <Pencil size={15} />
+              <span>Freihand-Stift (Vollbild)</span>
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+              Basis-Formen &amp; Tabelle
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => handleInsertShape('check', '#107C41')}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/70 transition cursor-pointer"
+              >
+                <Check size={14} className="text-emerald-600 stroke-[3]" />
+                <span>Häkchen</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertShape('cross', '#E02020')}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-red-400 hover:bg-red-50/70 transition cursor-pointer"
+              >
+                <X size={14} className="text-red-600 stroke-[3]" />
+                <span>Kreuz</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertShape('rect', '#E02020')}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 transition cursor-pointer"
+              >
+                <Square size={14} className="text-red-600" />
+                <span>Rahmen</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertShape('circle', '#E02020')}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 transition cursor-pointer"
+              >
+                <Circle size={14} className="text-red-600" />
+                <span>Kreis</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleInsertShape('arrow', '#0071E3')}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 transition cursor-pointer"
+              >
+                <ArrowRight size={14} className="text-[#0071E3]" />
+                <span>Pfeil</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleInsertShape('line', '#334155', {
+                    strokeWidth: 2,
+                    width: 0.45,
+                    height: 0.03,
+                  })
+                }
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 transition cursor-pointer"
+              >
+                <Minus size={14} className="text-slate-700" />
+                <span>Linie</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleInsertTable}
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-teal-400 hover:bg-teal-50/60 transition cursor-pointer"
+              >
+                <Table2 size={14} className="text-teal-600" />
+                <span>Tabelle</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  handleInsertShape('rect', '#000000', {
+                    isFilled: true,
+                    strokeWidth: 0,
+                    x: 0,
+                    y: 0,
+                    width: 1.0,
+                    height: 0.28,
+                  })
+                }
+                className="flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-sky-400 hover:bg-sky-50/60 transition cursor-pointer"
+              >
+                <span className="w-3.5 h-3.5 bg-black rounded-sm shrink-0" />
+                <span>Kopfbalken</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+              Design-Formen
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {EXTENDED_DESIGN_SHAPES.map((shapeDef) => (
+                <button
+                  key={shapeDef.id}
+                  type="button"
+                  onClick={() =>
+                    handleInsertShape(shapeDef.id, shapeDef.defaultColor, {
+                      isFilled: true,
+                      fillColor: shapeDef.defaultFill,
+                      strokeWidth: 2,
+                      width: shapeDef.width,
+                      height: shapeDef.height,
+                    })
+                  }
+                  className="flex flex-col items-center gap-1 p-1.5 rounded-xl border border-slate-200 hover:border-violet-400 hover:bg-violet-50/50 transition cursor-pointer"
+                >
+                  <svg viewBox="0 0 44 30" className="w-9 h-6">
+                    <path
+                      d={buildExtendedShapeSvgPath(shapeDef.id, 44, 30, 2.5)}
+                      fill={shapeDef.defaultFill}
+                      stroke={shapeDef.defaultColor}
+                      strokeWidth="1.8"
+                      strokeLinejoin="round"
+                    />
+                  </svg>
+                  <span className="text-[9px] font-medium text-slate-700 text-center leading-tight">
+                    {shapeDef.label}
+                  </span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (leftSubPanel === 'protect') {
+      return (
+        <div className="space-y-3">
+          <p className="text-[11px] text-slate-500 leading-relaxed px-1">
+            Geschwärzte oder verpixelte Bereiche werden beim Speichern <strong>unwiderruflich eingebrannt</strong> – kein Text bleibt darunter lesbar.
+          </p>
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              aria-pressed={activeTool === 'add-redaction'}
+              onClick={() =>
+                setActiveTool(activeTool === 'add-redaction' ? 'select' : 'add-redaction')
+              }
+              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                activeTool === 'add-redaction'
+                  ? 'bg-red-600 text-white border-red-600 shadow-sm'
+                  : 'bg-white text-slate-800 border-slate-200 hover:border-red-400 hover:bg-red-50 hover:text-red-700'
+              }`}
+            >
+              <ShieldAlert size={15} className={activeTool === 'add-redaction' ? '' : 'text-red-600'} />
+              <span>Bereich schwärzen / verpixeln</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsRedactSearchOpen(true)}
+              disabled={!pdfDoc}
+              className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-red-400 hover:bg-red-50 hover:text-red-700 transition disabled:opacity-40 cursor-pointer"
+            >
+              <ScanSearch size={15} className="text-red-600" />
+              <span>Text suchen &amp; schwärzen</span>
+            </button>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 space-y-1.5">
+            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
+              Hilfsmittel &amp; Formulare
+            </div>
+            <button
+              type="button"
+              aria-pressed={activeTool === 'add-form'}
+              onClick={() => setActiveTool(activeTool === 'add-form' ? 'select' : 'add-form')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                activeTool === 'add-form'
+                  ? 'bg-[#0071E3] text-white border-[#0071E3]'
+                  : 'bg-white text-slate-800 border-slate-200 hover:border-sky-400 hover:bg-sky-50/60'
+              }`}
+            >
+              <TextCursorInput size={14} />
+              <span>Formularfeld platzieren</span>
+            </button>
+
+            {formFields.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setIsFormModalOpen(true)}
+                className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-bold bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 transition cursor-pointer"
+              >
+                <ClipboardList size={14} />
+                <span>Formular ausfüllen ({formFields.length})</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={() => onChangeWorkspaceMode?.('protect')}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-rose-400 hover:bg-rose-50/60 transition cursor-pointer"
+            >
+              <Lock size={14} className="text-rose-600" />
+              <span>Passwortschutz &amp; Entsperren</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onChangeWorkspaceMode?.('sanitize')}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white text-slate-800 border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/60 transition cursor-pointer"
+            >
+              <Paperclip size={14} className="text-emerald-600" />
+              <span>1-Klick-Bereinigen &amp; Anhänge</span>
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    return null;
+  };
+
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden aurora-app-bg">
+    <div className="flex flex-col h-[calc(100vh-59px)] overflow-hidden aurora-app-bg">
       {/* Zentraler Dateiauswahldialog (immer gemountet, damit er aus allen Ansichten funktioniert) */}
       <input
         ref={fileInputRef}
@@ -2452,7 +2914,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
 
               <button
                 type="button"
-                onClick={onOpenToolsTab}
+                onClick={() => onOpenToolsTab?.()}
                 className="p-5 bg-white rounded-3xl border border-slate-200/90 hover:border-emerald-400 hover:-translate-y-0.5 transition-all flex flex-col text-left shadow-sm hover:shadow-md group cursor-pointer"
               >
                 <div className="flex items-center justify-between w-full mb-3.5">
@@ -2518,6 +2980,79 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
               )}
             </div>
 
+            {/* Schnellzugriff PDF-Werkzeuge (Adobe-Stil) */}
+            <div className="bg-white/90 backdrop-blur rounded-2xl border border-slate-200/80 px-4 py-3 shadow-xs">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mr-1">
+                  PDF-Schnellstart:
+                </span>
+                <button
+                  type="button"
+                  onClick={onOpenMergeTab}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <FileStack size={13} />
+                  <span>Zusammenführen</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenToolsTab?.('split')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <Scissors size={13} />
+                  <span>PDF teilen</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenToolsTab?.('compress')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <Minimize2 size={13} />
+                  <span>Komprimieren</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeWorkspaceMode?.('protect')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <Lock size={13} />
+                  <span>Passwortschutz</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeWorkspaceMode?.('page_layout')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <Crop size={13} />
+                  <span>Zuschneiden &amp; A4</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeWorkspaceMode?.('sanitize')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <Paperclip size={13} />
+                  <span>Bereinigen &amp; Anhänge</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenToolsTab?.('einvoice')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <FileSpreadsheet size={13} />
+                  <span>E-Rechnung</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenToolsTab?.('compare')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <GitCompare size={13} />
+                  <span>Vergleichen</span>
+                </button>
+              </div>
+            </div>
+
             {/* Arbeitsordner-Schnellzugriff (nur Desktop-App wenn Ordner eingerichtet sind) */}
             <WorkspaceQuickFiles
               onOpenFile={(pickedFile) => {
@@ -2526,126 +3061,13 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
             />
           </div>
         </div>
-      ) : !file ? (
-        /* Eigener, fokussierter Leerzustand für den Tab „PDF-Editor“ */
-        <div
-          className="flex-1 flex flex-col items-center p-5 sm:p-8 overflow-y-auto"
-          onDragOver={(e) => {
-            e.preventDefault();
-            if (!isHomeDragOver) setIsHomeDragOver(true);
-          }}
-          onDragLeave={(e) => {
-            if (e.currentTarget === e.target) setIsHomeDragOver(false);
-          }}
-          onDrop={handleDrop}
-        >
-          <div className="w-full max-w-3xl my-auto space-y-5">
-            <div className="text-center space-y-1.5">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100/80 text-sky-700 text-xs font-bold">
-                <FileText size={13} />
-                <span>PDF-Editor</span>
-              </div>
-              <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
-                Womit möchtest du starten?
-              </h2>
-              <p className="text-xs text-slate-500">
-                Öffne ein vorhandenes PDF oder starte direkt mit einem leeren Blatt – alles bleibt lokal auf deinem Gerät.
-              </p>
-            </div>
-
-            {savedDraft && (
-              <div className="p-4 bg-white/95 border border-sky-200 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shrink-0">
-                    <History size={18} />
-                  </div>
-                  <div>
-                    <div className="text-xs font-bold text-slate-900">
-                      Letzten Entwurf fortsetzen: „{savedDraft.documentTitle}.pdf“
-                    </div>
-                    <div className="text-[11px] text-slate-500">
-                      {savedDraft.annotations?.length || 0} Elemente · Seite {savedDraft.currentPage}
-                    </div>
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await handleRestoreDraft();
-                    onGoToEditor?.();
-                  }}
-                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
-                >
-                  Fortsetzen →
-                </button>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className={`p-6 bg-white rounded-3xl border-2 border-dashed transition-all flex flex-col items-center text-center shadow-sm hover:shadow-md cursor-pointer group ${
-                  isHomeDragOver
-                    ? 'border-sky-500 bg-sky-50/80 scale-[1.01]'
-                    : 'border-sky-300 hover:border-sky-500'
-                }`}
-              >
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center mb-3.5 shadow-md shadow-sky-500/20 group-hover:scale-105 transition">
-                  <Upload size={22} />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900">PDF / Projekt öffnen</h3>
-                <p className="text-xs text-slate-500 mt-1 flex-1">
-                  Vorhandenes PDF oder <code className="font-mono">.pdftool</code> laden oder hierher ziehen.
-                </p>
-                <span className="mt-4 text-xs font-semibold text-sky-600">Datei wählen →</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={async () => {
-                  await handleCreateNewBlankPdf();
-                  onGoToEditor?.();
-                }}
-                className="p-6 bg-white rounded-3xl border border-slate-200 hover:border-emerald-400 hover:-translate-y-0.5 transition-all flex flex-col items-center text-center shadow-sm hover:shadow-md cursor-pointer group"
-              >
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-3.5 shadow-md shadow-emerald-500/20 group-hover:scale-105 transition">
-                  <FilePlus size={22} />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900">Leeres A4-Dokument</h3>
-                <p className="text-xs text-slate-500 mt-1 flex-1">
-                  Neues Blatt für Briefe, Angebote, Protokolle oder Formulare erstellen.
-                </p>
-                <span className="mt-4 text-xs font-semibold text-emerald-600">Anlegen →</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={async () => {
-                  await handleCreateNewBlankPdf();
-                  onGoToEditor?.();
-                  enterSketchMode();
-                }}
-                className="p-6 bg-white rounded-3xl border border-slate-200 hover:border-indigo-400 hover:-translate-y-0.5 transition-all flex flex-col items-center text-center shadow-sm hover:shadow-md cursor-pointer group"
-              >
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center mb-3.5 shadow-md shadow-indigo-500/20 group-hover:scale-105 transition">
-                  <Pencil size={22} />
-                </div>
-                <h3 className="text-sm font-bold text-slate-900">Notizblatt (Stift-Modus)</h3>
-                <p className="text-xs text-slate-500 mt-1 flex-1">
-                  Startet direkt im Vollbild-Zeichenmodus für Apple Pencil, Lineaturen &amp; Formen.
-                </p>
-                <span className="mt-4 text-xs font-semibold text-indigo-600">Direkt schreiben →</span>
-              </button>
-            </div>
-          </div>
-        </div>
       ) : (
+        /* Einheitlicher PDF-Arbeitsbereich im Adobe-Stil: Links „Alle Werkzeuge“ + Mitte Dokument/Werkzeug + Rechts Rail */
         <div
           className={
             isSketchMode
               ? 'fixed inset-0 z-50 bg-[#E5E5EA] flex flex-col overflow-hidden'
-              : 'flex-1 flex flex-col overflow-hidden'
+              : 'flex-1 flex overflow-hidden'
           }
         >
           {/* Hidden image upload input (always mounted for Medien & Stempel) */}
@@ -2662,1090 +3084,474 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
             }}
           />
 
-          {/* Full-Screen iPad & Apple Pencil Sketch Toolbar */}
-          {isSketchMode && (
-            <SketchToolbar
-              subTool={sketchSubTool}
-              onSelectSubTool={handleSelectSketchSubTool}
-              color={freehandColor}
-              onChangeColor={setFreehandColor}
-              strokeWidth={freehandStrokeWidth}
-              onChangeStrokeWidth={setFreehandStrokeWidth}
-              eraserMode={eraserMode}
-              onChangeEraserMode={setEraserMode}
-              eraserRadius={eraserRadius}
-              onChangeEraserRadius={setEraserRadius}
-              pencilOnlyMode={pencilOnlyMode}
-              onTogglePencilOnly={() => {
-                const next = !pencilOnlyMode;
-                setPencilOnlyMode(next);
-                localStorage.setItem('pdf_tool_pencil_only', next ? 'on' : 'off');
+          {/* Linkes Adobe „Alle Werkzeuge“-Panel (immer präsent außer im Vollbild-Stiftmodus) */}
+          {!isSketchMode && (
+            <PdfLeftToolsPanel
+              collapsed={leftPanelCollapsed}
+              onToggleCollapsed={toggleLeftPanelCollapsed}
+              workspaceMode={workspaceMode}
+              activeSubPanel={leftSubPanel}
+              onCloseSubPanel={() => setLeftSubPanel(null)}
+              onSelectTool={handleSelectLeftTool}
+              onBackToEditor={() => {
+                setLeftSubPanel(null);
+                onChangeWorkspaceMode?.('editor');
               }}
-              paperPattern={asDesign(pageBackgrounds[currentPage] || '#FFFFFF').pattern || 'none'}
-              patternPrint={asDesign(pageBackgrounds[currentPage] || '#FFFFFF').patternPrint !== false}
-              onChangePaperPattern={handleChangePaperPattern}
-              hasPageItems={annotations.some((a) => a.pageNumber === currentPage)}
-              onClearPage={handleClearCurrentPage}
-              canUndo={undoStack.length > 0}
-              canRedo={redoStack.length > 0}
-              onUndo={handleUndo}
-              onRedo={handleRedo}
-              currentPage={currentPage}
-              numPages={numPages}
-              onPageChange={(p) => handlePageChange(p, 'top')}
-              scale={scale}
-              onZoomIn={() => setScale((s) => Math.min(2.5, Number((s + 0.2).toFixed(2))))}
-              onZoomOut={() => setScale((s) => Math.max(0.6, Number((s - 0.2).toFixed(2))))}
-              onFitToScreen={fitPageToScreen}
-              onFinish={exitSketchMode}
+              hasDocument={Boolean(file)}
+              documentTitle={documentTitle}
+              formFieldCount={formFields.length}
+              subPanelTitle={getLeftSubPanelTitle()}
+              subPanelContent={renderLeftSubPanelContent()}
             />
           )}
 
-          {/* Row 1: Main Categories + Uniform Document, Page & Zoom Controls (Normal Mode) */}
-          {!isSketchMode && (
-          <div className="min-h-[54px] bg-white border-b border-[#E8E8ED] px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 shadow-xs z-20">
-            {/* Left: Undo/Redo + 5 Main Category Tabs */}
-            <div className="flex flex-wrap items-center gap-2">
-              {/* Undo / Redo */}
-              <div className="flex items-center bg-[#F5F5F7] border border-[#E8E8ED] rounded-xl p-0.5 h-8">
-                <button
-                  type="button"
-                  onClick={handleUndo}
-                  disabled={undoStack.length === 0}
-                  className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-white disabled:opacity-30 text-gray-700 transition cursor-pointer"
-                  title="Rückgängig (Cmd+Z / Strg+Z)"
-                >
-                  <Undo2 size={15} />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRedo}
-                  disabled={redoStack.length === 0}
-                  className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-white disabled:opacity-30 text-gray-700 transition cursor-pointer"
-                  title="Wiederholen (Cmd+Shift+Z)"
-                >
-                  <Redo2 size={15} />
-                </button>
+          {/* Hauptbereich rechts neben dem Werkzeug-Panel */}
+          <div className="flex-1 flex flex-col min-w-0 overflow-hidden">
+            {workspaceMode !== 'editor' && nonEditorContent ? (
+              <div className="flex-1 min-h-0 overflow-hidden">
+                {nonEditorContent}
               </div>
-
-              {/* 5 Main Categories (Aurora Color Sequences) + 1-Click Stift-Modus */}
+            ) : !file ? (
+              /* Fokussierter Leerzustand für den PDF-Arbeitsbereich */
               <div
-                role="tablist"
-                aria-label="Werkzeugkategorien"
-                className="flex flex-wrap items-center gap-0.5 bg-slate-900/[0.04] border border-slate-200/80 p-0.5 rounded-xl"
+                className="flex-1 flex flex-col items-center p-5 sm:p-8 overflow-y-auto"
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  if (!isHomeDragOver) setIsHomeDragOver(true);
+                }}
+                onDragLeave={(e) => {
+                  if (e.currentTarget === e.target) setIsHomeDragOver(false);
+                }}
+                onDrop={handleDrop}
               >
-                {(
-                  [
-                    {
-                      id: 'text' as ToolbarCategory,
-                      label: 'Text',
-                      icon: Type,
-                      hasActiveTool: activeTool === 'add-text',
-                      activeClass: 'bg-sky-600 text-white shadow-sm shadow-sky-600/20',
-                      dot: 'bg-sky-500',
-                    },
-                    {
-                      id: 'shapes' as ToolbarCategory,
-                      label: 'Formen & Zeichnen',
-                      icon: Shapes,
-                      hasActiveTool: activeTool === 'add-highlight',
-                      activeClass: 'bg-indigo-600 text-white shadow-sm shadow-indigo-600/20',
-                      dot: 'bg-indigo-500',
-                    },
-                    {
-                      id: 'media' as ToolbarCategory,
-                      label: 'Medien & Stempel',
-                      icon: ImageIcon,
-                      hasActiveTool: false,
-                      activeClass: 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20',
-                      dot: 'bg-emerald-500',
-                    },
-                    {
-                      id: 'design' as ToolbarCategory,
-                      label: 'Seite & Design',
-                      icon: Palette,
-                      hasActiveTool: false,
-                      hasIndicator:
-                        Boolean(pageBackgrounds[currentPage]) &&
-                        pageBackgrounds[currentPage] !== '#FFFFFF',
-                      activeClass: 'bg-violet-600 text-white shadow-sm shadow-violet-600/20',
-                      dot: 'bg-violet-500',
-                    },
-                    {
-                      id: 'protect' as ToolbarCategory,
-                      label: 'Schutz & Formular',
-                      icon: ShieldAlert,
-                      hasActiveTool:
-                        activeTool === 'add-redaction' || activeTool === 'add-form',
-                      badgeCount: formFields.length > 0 ? formFields.length : undefined,
-                      activeClass: 'bg-rose-600 text-white shadow-sm shadow-rose-600/20',
-                      dot: 'bg-rose-500',
-                    },
-                  ] as const
-                ).map((cat) => {
-                  const Icon = cat.icon;
-                  const isOpen = activeCategory === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      role="tab"
-                      aria-selected={isOpen}
-                      aria-expanded={isOpen}
-                      onClick={() =>
-                        setActiveCategory((prev) => (prev === cat.id ? null : cat.id))
-                      }
-                      className={`relative flex items-center gap-1.5 h-7 px-2.5 rounded-lg text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
-                        isOpen
-                          ? cat.activeClass
-                          : 'text-slate-700 hover:bg-white hover:text-slate-900'
-                      }`}
-                    >
-                      {!isOpen && <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot}`} />}
-                      <Icon size={14} className="shrink-0" />
-                      <span>{cat.label}</span>
-                      {'badgeCount' in cat && cat.badgeCount && (
-                        <span
-                          className={`text-[10px] font-bold px-1.5 py-0.2 rounded-full ${
-                            isOpen
-                              ? 'bg-white/25 text-white'
-                              : 'bg-emerald-100 text-emerald-800'
-                          }`}
-                        >
-                          {cat.badgeCount}
-                        </span>
-                      )}
-                      {!isOpen && cat.hasActiveTool && (
-                        <span
-                          className={`w-1.5 h-1.5 rounded-full shrink-0 ${cat.dot} animate-pulse`}
-                          title="Werkzeug aktiv"
-                        />
-                      )}
-                      {!isOpen && 'hasIndicator' in cat && cat.hasIndicator && (
-                        <span
-                          className="w-1.5 h-1.5 rounded-full bg-violet-600 shrink-0"
-                          title="Seitenhintergrund aktiv"
-                        />
-                      )}
-                      <ChevronDown
-                        size={12}
-                        className={`shrink-0 transition-transform duration-150 ${
-                          isOpen ? 'rotate-180 opacity-90' : 'opacity-45'
-                        }`}
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-
-              {/* Direkter 1-Klick-Start für Apple Pencil & Vollbild-Zeichenmodus */}
-              <button
-                type="button"
-                onClick={enterSketchMode}
-                className="flex items-center gap-1.5 h-8 px-3 rounded-xl text-xs font-semibold bg-gradient-to-r from-sky-50 to-indigo-50 hover:from-sky-100 hover:to-indigo-100 text-indigo-700 border border-indigo-200/80 shadow-xs transition cursor-pointer"
-                title="Vollbild-Zeichenmodus für Apple Pencil, Stifte, Radiergummi, Lineal, Papier-Lineaturen & Form-Erkennung"
-              >
-                <Pencil size={13} />
-                <span>Stift-Modus</span>
-              </button>
-
-              {(() => {
-                const pageElementCount =
-                  annotations.filter((a) => a.pageNumber === currentPage).length +
-                  currentDesign.motifs.length;
-                const isLayersOpen = isBackgroundModalOpen && designSidebarTab === 'layers';
-                return (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (isLayersOpen) {
-                        setIsBackgroundModalOpen(false);
-                        setMotifEditOnPage(false);
-                      } else {
-                        setDesignSidebarTab('layers');
-                        setMotifEditOnPage(false);
-                        setIsBackgroundModalOpen(true);
-                      }
-                    }}
-                    className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                      isLayersOpen
-                        ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
-                        : 'bg-white text-slate-700 border-slate-200 hover:border-violet-300 hover:bg-violet-50 hover:text-violet-700'
-                    }`}
-                    title="Ebenen-Zentrale: Alle Texte, WordArt, Formen, Bilder & Motive auf dieser Seite direkt auswählen und sortieren"
-                  >
-                    <Layers size={13} />
-                    <span>Ebenen</span>
-                    {pageElementCount > 0 && (
-                      <span
-                        className={`text-[10px] font-bold px-1.5 rounded-full ${
-                          isLayersOpen
-                            ? 'bg-white/25 text-white'
-                            : 'bg-violet-100 text-violet-700'
-                        }`}
-                      >
-                        {pageElementCount}
-                      </span>
-                    )}
-                  </button>
-                );
-              })()}
-            </div>
-
-            {/* Right: Uniform Page/Zoom + Document Actions */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              {/* Page & Zoom Controls */}
-              <div className="flex items-center gap-1.5 bg-[#F5F5F7] border border-[#E8E8ED] px-2 h-8 rounded-xl">
-                <div className="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => handlePageChange(currentPage - 1, 'top')}
-                    disabled={currentPage <= 1}
-                    className="p-1 rounded-lg hover:bg-white disabled:opacity-30 transition cursor-pointer"
-                    title="Vorherige Seite (←)"
-                  >
-                    <ChevronLeft size={15} />
-                  </button>
-                  <span className="text-xs font-semibold px-1 whitespace-nowrap">
-                    {currentPage} / {numPages}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handlePageChange(currentPage + 1, 'top')}
-                    disabled={currentPage >= numPages}
-                    className="p-1 rounded-lg hover:bg-white disabled:opacity-30 transition cursor-pointer"
-                    title="Nächste Seite (→)"
-                  >
-                    <ChevronRight size={15} />
-                  </button>
-                </div>
-
-                <div className="w-[1px] h-3.5 bg-gray-300" />
-
-                <div className="flex items-center gap-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setScale((s) => Math.max(0.6, s - 0.2))}
-                    className="p-1 rounded-lg hover:bg-white transition cursor-pointer"
-                    title="Verkleinern"
-                  >
-                    <ZoomOut size={14} />
-                  </button>
-                  <span className="text-[11px] font-mono w-9 text-center">
-                    {Math.round(scale * 100)}%
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setScale((s) => Math.min(2.5, s + 0.2))}
-                    className="p-1 rounded-lg hover:bg-white transition cursor-pointer"
-                    title="Vergrößern"
-                  >
-                    <ZoomIn size={14} />
-                  </button>
-                </div>
-              </div>
-
-              {/* Document Title + Live Auto-Save Status */}
-              <div className="flex items-center gap-1.5 bg-[#F5F5F7] border border-[#E8E8ED] rounded-xl px-2 h-8 focus-within:border-[#0071E3] focus-within:bg-white transition">
-                <button
-                  type="button"
-                  onClick={() => setIsSaveModalOpen(true)}
-                  className="text-emerald-600 hover:text-emerald-700 transition cursor-pointer shrink-0"
-                  title={
-                    lastAutoSavedAt
-                      ? `Automatisch zwischengespeichert um ${lastAutoSavedAt.toLocaleTimeString('de-DE')}`
-                      : 'Automatische Zwischenspeicherung aktiv'
-                  }
-                >
-                  <CheckCircle2 size={14} />
-                </button>
-                <input
-                  type="text"
-                  value={documentTitle}
-                  onChange={(e) => setDocumentTitle(e.target.value)}
-                  placeholder="Dateiname..."
-                  title="Dateiname hier direkt ändern oder im Speichern-Dialog festlegen"
-                  className="bg-transparent text-xs font-semibold text-gray-800 focus:outline-none w-24 sm:w-28"
-                />
-                <span className="text-[11px] font-mono text-gray-400 select-none">.pdf</span>
-              </div>
-
-              {/* Search */}
-              <button
-                type="button"
-                onClick={() => setShowSearchBar((s) => !s)}
-                aria-pressed={showSearchBar}
-                className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                  showSearchBar
-                    ? 'bg-[#0071E3] text-white border-[#0071E3] shadow-sm'
-                    : 'bg-[#F5F5F7] hover:bg-gray-200 text-[#1D1D1F] border-[#E8E8ED]'
-                }`}
-                title="Volltextsuche im Dokument (Cmd+F / Strg+F)"
-              >
-                <Search size={14} />
-                <span>Suchen</span>
-              </button>
-
-              {/* Open / Switch Document */}
-              <button
-                type="button"
-                onClick={() => setIsDocSwitcherOpen(true)}
-                className="flex items-center gap-1.5 h-8 px-2.5 bg-[#F5F5F7] hover:bg-gray-200 text-[#1D1D1F] rounded-xl text-xs font-semibold border border-[#E8E8ED] transition cursor-pointer"
-                title="Anderes PDF laden, leeres Dokument anlegen oder zur Startseite"
-              >
-                <FolderOpen size={14} />
-                <span>Öffnen</span>
-              </button>
-
-              {/* Print */}
-              <button
-                type="button"
-                onClick={handlePrint}
-                disabled={isPrinting || exporting}
-                className="flex items-center gap-1.5 h-8 px-2.5 bg-[#F5F5F7] hover:bg-gray-200 text-[#1D1D1F] rounded-xl text-xs font-semibold border border-[#E8E8ED] transition disabled:opacity-50 cursor-pointer"
-                title="Dokument drucken (Cmd+P / Strg+P)"
-              >
-                {isPrinting ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
-                <span>Drucken</span>
-              </button>
-
-              {/* Save */}
-              <button
-                type="button"
-                onClick={() => setIsSaveModalOpen(true)}
-                disabled={exporting}
-                className="flex items-center gap-1.5 h-8 px-3 bg-[#0071E3] hover:bg-[#0077ED] text-white rounded-xl text-xs font-semibold shadow-sm transition disabled:opacity-60 cursor-pointer"
-                title="Dokument benennen, Speicherort wählen oder als Projekt speichern (Cmd+S / Strg+S)"
-              >
-                {exporting ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
-                <span>Speichern…</span>
-              </button>
-            </div>
-          </div>
-          )}
-
-          {/* Row 2: Contextual Feature Bar for the selected Main Category */}
-          {!isSketchMode && activeCategory && (
-            <div className="bg-[#F8F9FB] border-b border-[#DCE0E8] px-3 py-2 flex items-center justify-between gap-2 shadow-inner z-10">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {activeCategory === 'text' && (
-                  <>
-                    <button
-                      type="button"
-                      aria-pressed={activeTool === 'add-text'}
-                      onClick={() =>
-                        setActiveTool(activeTool === 'add-text' ? 'select' : 'add-text')
-                      }
-                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                        activeTool === 'add-text'
-                          ? 'bg-[#0071E3] text-white border-[#0071E3] shadow-sm'
-                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3]'
-                      }`}
-                      title="Klicke auf die Seite, um ein Textfeld zu platzieren und sofort loszuschreiben"
-                    >
-                      <Type size={14} />
-                      <span>Textfeld</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingTextArt(null);
-                        setIsTextArtModalOpen(true);
-                      }}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-gradient-to-r from-blue-50 to-indigo-50 hover:from-blue-100 hover:to-indigo-100 text-[#0071E3] border border-blue-200/80 shadow-xs transition cursor-pointer"
-                      title="TextArt & WordArt Studio: Gebogene Schriftzüge, 3D-Effekte, Farbverläufe & Foto-in-Buchstaben"
-                    >
-                      <Sparkles size={14} className="text-[#0071E3]" />
-                      <span>TextArt</span>
-                    </button>
-
-                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
-
-                    <button
-                      type="button"
-                      onClick={() => handleInsertListTemplate('heading')}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
-                      title="Überschrift mit Textblock einfügen"
-                    >
-                      <Heading1 size={14} className="text-gray-700" />
-                      <span>Überschrift</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleInsertListTemplate('checklist')}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-emerald-400/60 hover:bg-emerald-50/70 transition cursor-pointer"
-                      title="Checkliste (☐ zum Abhaken) einfügen"
-                    >
-                      <ListChecks size={14} className="text-emerald-600" />
-                      <span>Checkliste</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleInsertListTemplate('bullet')}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
-                      title="Aufzählung (• Punkte) einfügen"
-                    >
-                      <List size={14} className="text-[#0071E3]" />
-                      <span>Aufzählung</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleInsertListTemplate('numbered')}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
-                      title="Nummerierte Liste (1. 2. 3.) einfügen"
-                    >
-                      <ListOrdered size={14} className="text-[#0071E3]" />
-                      <span>Nummeriert</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleInsertListTemplate('date')}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
-                      title="Aktuelles Tagesdatum einfügen"
-                    >
-                      <Calendar size={14} className="text-gray-700" />
-                      <span>Tagesdatum</span>
-                    </button>
-
-                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
-
-                    <button
-                      type="button"
-                      onClick={handlePasteFromToolbar}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
-                      title="Kopierten Text aus der Zwischenablage direkt auf die Seite einfügen (Cmd+V / Strg+V)"
-                    >
-                      <ClipboardPaste size={14} />
-                      <span>Einfügen</span>
-                    </button>
-                  </>
-                )}
-
-                {activeCategory === 'shapes' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => handleInsertShape('check', '#107C41')}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-emerald-400/60 hover:bg-emerald-50/70 transition cursor-pointer"
-                      title="Grünes Häkchen (✓) einfügen"
-                    >
-                      <Check size={14} className="text-emerald-600 stroke-[3]" />
-                      <span>Häkchen</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleInsertShape('cross', '#E02020')}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-red-400/60 hover:bg-red-50/70 transition cursor-pointer"
-                      title="Rotes Kreuzchen (✗) einfügen"
-                    >
-                      <X size={14} className="text-red-600 stroke-[3]" />
-                      <span>Kreuz</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleInsertShape('rect', '#E02020')}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
-                      title="Rahmen / Kasten einfügen"
-                    >
-                      <Square size={14} className="text-red-600" />
-                      <span>Rahmen</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleInsertShape('circle', '#E02020')}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
-                      title="Kreis / Markierung einfügen"
-                    >
-                      <Circle size={14} className="text-red-600" />
-                      <span>Kreis</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleInsertShape('arrow', '#0071E3')}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
-                      title="Pfeil einfügen"
-                    >
-                      <ArrowRight size={14} className="text-[#0071E3]" />
-                      <span>Pfeil</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertShape('line', '#334155', {
-                          strokeWidth: 2,
-                          width: 0.45,
-                          height: 0.03,
-                        })
-                      }
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
-                      title="Trennlinie einfügen (durchgezogen, gestrichelt oder gepunktet, frei drehbar)"
-                    >
-                      <Minus size={14} className="text-slate-700" />
-                      <span>Linie</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={handleInsertTable}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-teal-400/60 hover:bg-teal-50/60 hover:text-teal-800 transition cursor-pointer"
-                      title="Frei bearbeitbare Tabelle / Planer-Raster einfügen (Spalten, Zeilen, Farben & Inhalte anpassbar)"
-                    >
-                      <Table2 size={14} className="text-teal-600" />
-                      <span>Tabelle</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleInsertShape('rect', '#000000', {
-                          isFilled: true,
-                          strokeWidth: 0,
-                          x: 0,
-                          y: 0,
-                          width: 1.0,
-                          height: 0.28,
-                        })
-                      }
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 transition cursor-pointer"
-                      title="Hintergrund-Balken (100% Breite, Oben) einfügen"
-                    >
-                      <span className="w-3.5 h-3.5 bg-black rounded-sm border border-gray-400 shrink-0" />
-                      <span>Kopfbalken</span>
-                    </button>
-
-                    {/* Design-Formen Picker (11 neue frei färbbare Formen) */}
-                    <div className="relative">
-                      <button
-                        type="button"
-                        onClick={() => setIsDesignShapesOpen((v) => !v)}
-                        className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                          isDesignShapesOpen
-                            ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
-                            : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-violet-400/60 hover:bg-violet-50 hover:text-violet-700'
-                        }`}
-                        title="Design-Formen (Kapsel, Rundbogen, Hinweis-Box, Stern, Siegel, Herz …) mit vollem Farb- & Verlaufssystem"
-                      >
-                        <Sparkles size={13} className={isDesignShapesOpen ? 'text-white' : 'text-violet-600'} />
-                        <span>Design-Formen</span>
-                        <ChevronDown size={12} />
-                      </button>
-
-                      {isDesignShapesOpen && (
-                        <div className="absolute left-0 top-full mt-2 w-80 p-3 rounded-2xl bg-white border border-slate-200 shadow-2xl z-50">
-                          <div className="flex items-center justify-between mb-2">
-                            <span className="text-xs font-bold text-slate-800">Design-Form einfügen</span>
-                            <span className="text-[10px] text-slate-400">Frei färbbar &amp; Verlauf</span>
-                          </div>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {EXTENDED_DESIGN_SHAPES.map((shapeDef) => (
-                              <button
-                                key={shapeDef.id}
-                                type="button"
-                                onClick={() => {
-                                  handleInsertShape(shapeDef.id, shapeDef.defaultColor, {
-                                    isFilled: true,
-                                    fillColor: shapeDef.defaultFill,
-                                    strokeWidth: 2,
-                                    width: shapeDef.width,
-                                    height: shapeDef.height,
-                                  });
-                                  setIsDesignShapesOpen(false);
-                                }}
-                                className="flex flex-col items-center gap-1 p-2 rounded-xl border border-slate-200 hover:border-violet-400 hover:bg-violet-50/50 transition cursor-pointer"
-                              >
-                                <svg viewBox="0 0 44 30" className="w-10 h-7">
-                                  <path
-                                    d={buildExtendedShapeSvgPath(shapeDef.id, 44, 30, 2.5)}
-                                    fill={shapeDef.defaultFill}
-                                    stroke={shapeDef.defaultColor}
-                                    strokeWidth="1.8"
-                                    strokeLinejoin="round"
-                                  />
-                                </svg>
-                                <span className="text-[10px] font-medium text-slate-700 text-center leading-tight">
-                                  {shapeDef.label}
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
+                <div className="w-full max-w-3xl my-auto space-y-5">
+                  <div className="text-center space-y-1.5">
+                    <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sky-100/80 text-sky-700 text-xs font-bold">
+                      <FileText size={13} />
+                      <span>PDF-Arbeitsbereich</span>
                     </div>
+                    <h2 className="text-2xl font-bold text-slate-900 tracking-tight">
+                      Womit möchtest du starten?
+                    </h2>
+                    <p className="text-xs text-slate-500">
+                      Öffne ein PDF, lege ein leeres Blatt an oder wähle links direkt ein Werkzeug (z. B. Zusammenführen, Teilen, Komprimieren).
+                    </p>
+                  </div>
 
-                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
-
-                    <button
-                      type="button"
-                      onClick={enterSketchMode}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3]"
-                      title="Vollbild-Zeichenmodus für Apple Pencil, Stifte, Radiergummi, Lineal, Papier-Lineaturen & Form-Erkennung"
-                    >
-                      <Pencil size={14} />
-                      <span>Freihand-Stift</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      aria-pressed={activeTool === 'add-highlight'}
-                      onClick={() =>
-                        setActiveTool(
-                          activeTool === 'add-highlight' ? 'select' : 'add-highlight'
-                        )
-                      }
-                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                        activeTool === 'add-highlight'
-                          ? 'bg-amber-400 text-amber-950 border-amber-500 shadow-sm'
-                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-amber-400/70 hover:bg-amber-50'
-                      }`}
-                      title="Textmarker auf der Seite platzieren"
-                    >
-                      <Highlighter size={14} />
-                      <span>Textmarker</span>
-                    </button>
-                  </>
-                )}
-
-                {activeCategory === 'media' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => document.getElementById('image-upload-editor')?.click()}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
-                      title="Bild, Foto, Logo oder Screenshot einfügen (frei platzierbar & skalierbar)"
-                    >
-                      <ImageIcon size={14} className="text-[#0071E3]" />
-                      <span>Bild / Foto</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsStampModalOpen(true)}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-emerald-400/60 hover:bg-emerald-50/70 hover:text-emerald-700 transition cursor-pointer"
-                      title="Firmenstempel (FREIGEGEBEN, BEZAHLT, GEPRÜFT, VERTRAULICH) mit Datum einfügen"
-                    >
-                      <Stamp size={14} className="text-emerald-600" />
-                      <span>Stempel</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsSignatureModalOpen(true)}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
-                      title="Unterschrift zeichnen, tippen oder aus gespeicherten Signaturen einfügen"
-                    >
-                      <PenTool size={14} className="text-gray-700" />
-                      <span>Signatur</span>
-                    </button>
-                  </>
-                )}
-
-                {activeCategory === 'design' && (
-                  <>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDesignSidebarTab('color');
-                        setIsBackgroundModalOpen((open) => (open && designSidebarTab === 'color' ? false : true));
-                      }}
-                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                        (isBackgroundModalOpen && designSidebarTab !== 'templates') ||
-                        (pageBackgrounds[currentPage] &&
-                        pageBackgrounds[currentPage] !== '#FFFFFF')
-                          ? 'bg-purple-100 text-purple-900 border-purple-300 shadow-xs'
-                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-purple-400/60 hover:bg-purple-50 hover:text-purple-700'
-                      }`}
-                      title="Seitenhintergrund mit Farben, Verläufen und Festmotiven direkt neben dem Dokument gestalten"
-                    >
-                      <Palette
-                        size={14}
-                        className={
-                          pageBackgrounds[currentPage] &&
-                          pageBackgrounds[currentPage] !== '#FFFFFF'
-                            ? 'text-purple-700'
-                            : 'text-purple-600'
-                        }
-                      />
-                      <span>Hintergrund & Motive</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDesignSidebarTab('templates');
-                        setMotifEditOnPage(false);
-                        setIsBackgroundModalOpen((open) => (open && designSidebarTab === 'templates' ? false : true));
-                      }}
-                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                        isBackgroundModalOpen && designSidebarTab === 'templates'
-                          ? 'bg-violet-600 text-white border-violet-600 shadow-xs'
-                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-violet-400/60 hover:bg-violet-50 hover:text-violet-700'
-                      }`}
-                      title="Karten- und Druckvorlagen mit Falt- und Schneidelinien wählen"
-                    >
-                      <LayoutTemplate size={14} className={isBackgroundModalOpen && designSidebarTab === 'templates' ? 'text-white' : 'text-violet-600'} />
-                      <span>Karten & Vorlagen</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsDecorationsModalOpen(true)}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-indigo-400/60 hover:bg-indigo-50 hover:text-indigo-700 transition cursor-pointer"
-                      title="Seitenzahlen, Kopf-/Fußzeile oder Wasserzeichen auf alle Seiten anwenden"
-                    >
-                      <Hash size={14} className="text-indigo-600" />
-                      <span>Seitenzahlen & Wasserzeichen</span>
-                    </button>
-
-                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
-
-                    <button
-                      type="button"
-                      aria-pressed={guidesEnabled}
-                      onClick={() => {
-                        localStorage.setItem(
-                          'pdf_tool_alignment_guides',
-                          guidesEnabled ? 'off' : 'on'
-                        );
-                        setGuidesEnabled(!guidesEnabled);
-                      }}
-                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                        guidesEnabled
-                          ? 'bg-purple-100 text-purple-900 border-purple-300 shadow-xs'
-                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-purple-400/60 hover:bg-purple-50'
-                      }`}
-                      title="Beim Verschieben an Kanten und Mittellinien einrasten. Alt gedrückt halten, um frei zu verschieben."
-                    >
-                      <Magnet size={14} className={guidesEnabled ? 'text-purple-700' : 'text-gray-500'} />
-                      <span>Hilfslinien: {guidesEnabled ? 'An' : 'Aus'}</span>
-                    </button>
-
-                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
-
-                    <button
-                      type="button"
-                      onClick={handleAddBlankPage}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
-                      title="Fügt eine leere A4-Seite am Ende des Dokuments ein"
-                    >
-                      <Plus size={14} className="text-[#0071E3]" />
-                      <span>Leere Seite</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleRotatePage(currentPage)}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3] transition cursor-pointer"
-                      title="Aktuelle Seite um 90° drehen"
-                    >
-                      <RotateCw size={14} />
-                      <span>90° drehen</span>
-                    </button>
-                  </>
-                )}
-
-                {activeCategory === 'protect' && (
-                  <>
-                    <button
-                      type="button"
-                      aria-pressed={activeTool === 'add-redaction'}
-                      onClick={() =>
-                        setActiveTool(
-                          activeTool === 'add-redaction' ? 'select' : 'add-redaction'
-                        )
-                      }
-                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                        activeTool === 'add-redaction'
-                          ? 'bg-red-600 text-white border-red-600 shadow-sm'
-                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-red-400/60 hover:bg-red-50 hover:text-red-700'
-                      }`}
-                      title="Schwärzen & unkenntlich machen: Balken, Verpixeln, Weichzeichnen oder Milchglas – wird beim Speichern unwiderruflich eingebrannt"
-                    >
-                      <ShieldAlert size={14} className={activeTool === 'add-redaction' ? '' : 'text-red-600'} />
-                      <span>Schwärzen</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsRedactSearchOpen(true)}
-                      disabled={!pdfDoc}
-                      className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-white text-[#1D1D1F] border border-[#E2E4EA] hover:border-red-400/60 hover:bg-red-50 hover:text-red-700 transition disabled:opacity-40 cursor-pointer"
-                      title="Text suchen und schwärzen: Namen, IBANs, E-Mail-Adressen, Telefonnummern oder Daten im ganzen PDF finden und auf einmal schwärzen"
-                    >
-                      <ScanSearch size={14} className="text-red-600" />
-                      <span>Suchen & schwärzen</span>
-                    </button>
-
-                    <div className="w-[1px] h-5 bg-gray-300/80 mx-0.5" />
-
-                    <button
-                      type="button"
-                      aria-pressed={activeTool === 'add-form'}
-                      onClick={() =>
-                        setActiveTool(activeTool === 'add-form' ? 'select' : 'add-form')
-                      }
-                      className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                        activeTool === 'add-form'
-                          ? 'bg-[#0071E3] text-white border-[#0071E3] shadow-sm'
-                          : 'bg-white text-[#1D1D1F] border-[#E2E4EA] hover:border-[#0071E3]/40 hover:bg-blue-50/60 hover:text-[#0071E3]'
-                      }`}
-                      title="Ausfüllbares Textfeld im PDF platzieren"
-                    >
-                      <TextCursorInput size={14} />
-                      <span>Formularfeld</span>
-                    </button>
-
-                    {formFields.length > 0 && (
+                  {savedDraft && (
+                    <div className="p-4 bg-white/95 border border-sky-200 rounded-2xl shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white flex items-center justify-center shrink-0">
+                          <History size={18} />
+                        </div>
+                        <div>
+                          <div className="text-xs font-bold text-slate-900">
+                            Letzten Entwurf fortsetzen: „{savedDraft.documentTitle}.pdf“
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {savedDraft.annotations?.length || 0} Elemente · Seite {savedDraft.currentPage}
+                          </div>
+                        </div>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setIsFormModalOpen(true)}
-                        className="flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-bold bg-emerald-100 hover:bg-emerald-200 text-emerald-900 border border-emerald-300 transition shadow-xs cursor-pointer"
-                        title="Erkannte PDF-Formularfelder ausfüllen & schreibschützen"
+                        onClick={async () => {
+                          await handleRestoreDraft();
+                          onGoToEditor?.();
+                        }}
+                        className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold shadow-sm transition cursor-pointer"
                       >
-                        <ClipboardList size={14} />
-                        <span>Formular ausfüllen ({formFields.length})</span>
+                        Fortsetzen →
                       </button>
-                    )}
-                  </>
-                )}
-              </div>
+                    </div>
+                  )}
 
-              <button
-                type="button"
-                onClick={() => setActiveCategory(null)}
-                className="p-1.5 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-200/70 transition shrink-0 cursor-pointer"
-                title="Werkzeugleiste einklappen"
-              >
-                <X size={15} />
-              </button>
-            </div>
-          )}
-
-          {/* Collapsible Fulltext Search Bar */}
-          {!isSketchMode && showSearchBar && (
-            <div className="bg-white border-b border-gray-200 px-6 py-2 flex flex-wrap items-center justify-between gap-3 shadow-sm z-20">
-              <form onSubmit={handleRunSearch} className="flex items-center gap-2 flex-1 max-w-md">
-                <Search size={15} className="text-gray-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Begriff im gesamten PDF suchen..."
-                  autoFocus
-                  className="flex-1 text-xs px-3 py-1.5 rounded-xl border border-gray-300 focus:outline-none focus:border-[#0071E3]"
-                />
-                <button
-                  type="submit"
-                  disabled={searching}
-                  className="px-3 py-1.5 bg-[#0071E3] text-white rounded-xl text-xs font-semibold"
-                >
-                  {searching ? 'Suche...' : 'Suchen'}
-                </button>
-              </form>
-
-              <div className="flex items-center gap-2 overflow-x-auto">
-                {searchResults.length > 0 ? (
-                  searchResults.map((hit, idx) => (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                     <button
-                      key={idx}
-                      onClick={() => setCurrentPage(hit.page)}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition shrink-0 ${
-                        currentPage === hit.page
-                          ? 'bg-blue-50 border-[#0071E3] text-[#0071E3]'
-                          : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className={`p-6 bg-white rounded-3xl border-2 border-dashed transition-all flex flex-col items-center text-center shadow-sm hover:shadow-md cursor-pointer group ${
+                        isHomeDragOver
+                          ? 'border-sky-500 bg-sky-50/80 scale-[1.01]'
+                          : 'border-sky-300 hover:border-sky-500'
                       }`}
-                      title={hit.snippet}
                     >
-                      Seite {hit.page}
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-sky-500 to-blue-600 text-white flex items-center justify-center mb-3.5 shadow-md shadow-sky-500/20 group-hover:scale-105 transition">
+                        <Upload size={22} />
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-900">PDF / Projekt öffnen</h3>
+                      <p className="text-xs text-slate-500 mt-1 flex-1">
+                        Vorhandenes PDF oder <code className="font-mono">.pdftool</code> laden oder hierher ziehen.
+                      </p>
+                      <span className="mt-4 text-xs font-semibold text-sky-600">Datei wählen →</span>
                     </button>
-                  ))
-                ) : searchQuery.trim() && !searching ? (
-                  <span className="text-xs text-gray-400">Keine Treffer</span>
-                ) : null}
 
-                <button
-                  onClick={() => setShowSearchBar(false)}
-                  className="p-1 text-gray-400 hover:text-gray-700"
-                >
-                  <X size={15} />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Active Tool Banner */}
-          {!isSketchMode && activeTool !== 'select' && (
-            <div className="bg-[#0071E3] text-white text-xs font-medium py-1.5 px-4 text-center shadow-inner flex items-center justify-center gap-3">
-              <span>
-                {activeTool === 'add-text' &&
-                  'Klicke auf die PDF-Seite, um das Textfeld zu platzieren.'}
-                {activeTool === 'add-form' && 'Klicke auf die Seite, um ein ausfüllbares Formularfeld zu platzieren.'}
-                {activeTool === 'add-highlight' &&
-                  'Klicke auf die Stelle im PDF, die du mit dem Textmarker hervorheben möchtest.'}
-                {activeTool === 'add-redaction' &&
-                  'Klicke auf den sensiblen Bereich. Danach kannst du die Methode wählen (Balken, Verpixeln, Weichzeichnen, Milchglas) – beim Speichern wird alles unlesbar eingebrannt.'}
-              </span>
-              <button
-                onClick={() => setActiveTool('select')}
-                className="underline font-bold hover:opacity-80"
-              >
-                Fertig / Abbrechen
-              </button>
-            </div>
-          )}
-
-          {/* Main Workspace (Sidebar Thumbnails + Canvas Area) */}
-          <div className="flex-1 flex overflow-hidden">
-            {/* Sidebar with page management (hidden in Full-Screen Sketch Mode) */}
-            {!isSketchMode && (
-            <div className="w-52 bg-white border-r border-[#E8E8ED] overflow-y-auto p-3 hidden sm:flex flex-col gap-3">
-              <div className="flex items-center justify-between px-1">
-                <span className="text-xs font-bold text-gray-400 uppercase tracking-wider">
-                  Seiten ({numPages})
-                </span>
-                <button
-                  onClick={() => handleRotatePage(currentPage)}
-                  className="flex items-center gap-1 text-[11px] font-semibold text-gray-600 hover:text-[#0071E3] px-1.5 py-0.5 rounded hover:bg-gray-100 transition"
-                  title="Aktuelle Seite um 90° drehen"
-                >
-                  <RotateCw size={12} />
-                  <span>90°</span>
-                </button>
-              </div>
-
-              <div className="flex flex-col gap-1.5 pb-2 border-b border-gray-100">
-                <button
-                  onClick={handleAddBlankPage}
-                  className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-blue-50 hover:bg-blue-100 text-[#0071E3] rounded-xl text-xs font-semibold transition"
-                  title="Fügt eine leere A4-Seite am Ende des Dokuments ein"
-                >
-                  <Plus size={14} />
-                  <span>Leere Seite</span>
-                </button>
-
-                <label className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-gray-50 hover:bg-gray-100 text-gray-700 rounded-xl text-xs font-semibold cursor-pointer transition border border-gray-200/60">
-                  <FileStack size={14} />
-                  <span>PDF anhängen</span>
-                  <input
-                    type="file"
-                    accept="application/pdf"
-                    className="hidden"
-                    onChange={(e) => {
-                      if (e.target.files?.[0]) handleAppendSecondPdf(e.target.files[0]);
-                    }}
-                  />
-                </label>
-
-                {onOpenMergeTab && (
-                  <button
-                    onClick={onOpenMergeTab}
-                    className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-purple-50 hover:bg-purple-100 text-purple-700 rounded-xl text-xs font-semibold transition border border-purple-200/60"
-                  >
-                    <FileStack size={14} />
-                    <span>Seiten sortieren ({numPages})</span>
-                  </button>
-                )}
-              </div>
-
-              {/* Pages List (mit echten gerenderten Thumbnails) */}
-              <div className="flex flex-col gap-2.5">
-                {Array.from({ length: numPages }, (_, i) => i + 1).map((pNum) => {
-                  const thumb = pageThumbnails[pNum];
-                  const isCurrent = currentPage === pNum;
-                  return (
-                    <div
-                      key={pNum}
-                      className={`relative p-2 rounded-xl flex flex-col items-center border-2 transition group ${
-                        isCurrent
-                          ? 'border-sky-500 bg-sky-50/60 shadow-xs'
-                          : 'border-transparent hover:bg-slate-100'
-                      }`}
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await handleCreateNewBlankPdf();
+                        onGoToEditor?.();
+                      }}
+                      className="p-6 bg-white rounded-3xl border border-slate-200 hover:border-emerald-400 hover:-translate-y-0.5 transition-all flex flex-col items-center text-center shadow-sm hover:shadow-md cursor-pointer group"
                     >
-                      <button
-                        onClick={() => handlePageChange(pNum, 'top')}
-                        className="w-full flex flex-col items-center cursor-pointer"
-                      >
-                        <div
-                          className="w-24 aspect-[1/1.38] border border-slate-200 rounded-md overflow-hidden flex items-center justify-center shadow-xs transition-colors bg-white"
-                          style={{
-                            backgroundColor: asDesign(pageBackgrounds[pNum] || '#FFFFFF').start,
-                          }}
-                        >
-                          {thumb ? (
-                            <img
-                              src={thumb}
-                              alt={`Vorschau Seite ${pNum}`}
-                              className="w-full h-full object-contain"
-                            />
-                          ) : (
-                            <FileText
-                              size={22}
-                              className={
-                                pageBackgrounds[pNum] && pageBackgrounds[pNum] !== '#FFFFFF'
-                                  ? 'text-white/60'
-                                  : isCurrent
-                                  ? 'text-sky-600'
-                                  : 'text-slate-300'
-                              }
-                            />
-                          )}
-                        </div>
-                        <span className={`text-xs mt-1.5 ${isCurrent ? 'font-bold text-sky-700' : 'font-medium text-slate-600'}`}>
-                          Seite {pNum}
-                        </span>
-                      </button>
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center mb-3.5 shadow-md shadow-emerald-500/20 group-hover:scale-105 transition">
+                        <FilePlus size={22} />
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-900">Leeres A4-Dokument</h3>
+                      <p className="text-xs text-slate-500 mt-1 flex-1">
+                        Neues Blatt für Briefe, Angebote, Protokolle oder Formulare erstellen.
+                      </p>
+                      <span className="mt-4 text-xs font-semibold text-emerald-600">Anlegen →</span>
+                    </button>
 
-                      {/* Rotate & Delete Page Buttons */}
-                      <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await handleCreateNewBlankPdf();
+                        onGoToEditor?.();
+                        enterSketchMode();
+                      }}
+                      className="p-6 bg-white rounded-3xl border border-slate-200 hover:border-indigo-400 hover:-translate-y-0.5 transition-all flex flex-col items-center text-center shadow-sm hover:shadow-md cursor-pointer group"
+                    >
+                      <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-indigo-500 to-violet-600 text-white flex items-center justify-center mb-3.5 shadow-md shadow-indigo-500/20 group-hover:scale-105 transition">
+                        <Pencil size={22} />
+                      </div>
+                      <h3 className="text-sm font-bold text-slate-900">Notizblatt (Stift-Modus)</h3>
+                      <p className="text-xs text-slate-500 mt-1 flex-1">
+                        Startet direkt im Vollbild-Zeichenmodus für Apple Pencil, Lineaturen &amp; Formen.
+                      </p>
+                      <span className="mt-4 text-xs font-semibold text-indigo-600">Direkt schreiben →</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ) : (
+              <>
+                {/* Full-Screen iPad & Apple Pencil Sketch Toolbar */}
+                {isSketchMode && (
+                  <SketchToolbar
+                    subTool={sketchSubTool}
+                    onSelectSubTool={handleSelectSketchSubTool}
+                    color={freehandColor}
+                    onChangeColor={setFreehandColor}
+                    strokeWidth={freehandStrokeWidth}
+                    onChangeStrokeWidth={setFreehandStrokeWidth}
+                    eraserMode={eraserMode}
+                    onChangeEraserMode={setEraserMode}
+                    eraserRadius={eraserRadius}
+                    onChangeEraserRadius={setEraserRadius}
+                    pencilOnlyMode={pencilOnlyMode}
+                    onTogglePencilOnly={() => {
+                      const next = !pencilOnlyMode;
+                      setPencilOnlyMode(next);
+                      localStorage.setItem('pdf_tool_pencil_only', next ? 'on' : 'off');
+                    }}
+                    paperPattern={asDesign(pageBackgrounds[currentPage] || '#FFFFFF').pattern || 'none'}
+                    patternPrint={asDesign(pageBackgrounds[currentPage] || '#FFFFFF').patternPrint !== false}
+                    onChangePaperPattern={handleChangePaperPattern}
+                    hasPageItems={annotations.some((a) => a.pageNumber === currentPage)}
+                    onClearPage={handleClearCurrentPage}
+                    canUndo={undoStack.length > 0}
+                    canRedo={redoStack.length > 0}
+                    onUndo={handleUndo}
+                    onRedo={handleRedo}
+                    currentPage={currentPage}
+                    numPages={numPages}
+                    onPageChange={(p) => handlePageChange(p, 'top')}
+                    scale={scale}
+                    onZoomIn={() => setScale((s) => Math.min(2.5, Number((s + 0.2).toFixed(2))))}
+                    onZoomOut={() => setScale((s) => Math.max(0.6, Number((s - 0.2).toFixed(2))))}
+                    onFitToScreen={fitPageToScreen}
+                    onFinish={exitSketchMode}
+                  />
+                )}
+
+                {/* Eine einzige, ruhige Dokument-Kopfleiste (48px, Adobe-Stil) */}
+                {!isSketchMode && (
+                  <div className="h-12 shrink-0 bg-white border-b border-slate-200/85 px-3 flex items-center justify-between gap-2 z-20">
+                    {/* Links: Undo/Redo, Stift-Modus, Dateiname */}
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="flex items-center bg-slate-100/90 border border-slate-200/70 rounded-xl p-0.5 h-8 shrink-0">
                         <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleRotatePage(pNum);
-                          }}
-                          className="p-1 rounded-md bg-white/95 hover:bg-sky-50 text-slate-500 hover:text-sky-600 shadow-sm border border-slate-200 cursor-pointer"
-                          title={`Seite ${pNum} drehen`}
+                          type="button"
+                          onClick={handleUndo}
+                          disabled={undoStack.length === 0}
+                          className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-white disabled:opacity-30 text-slate-700 transition cursor-pointer"
+                          title="Rückgängig (Cmd+Z / Strg+Z)"
                         >
-                          <RotateCw size={12} />
+                          <Undo2 size={15} />
                         </button>
-
-                        {numPages > 1 && (
-                          <button
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              handleDeletePage(pNum);
-                            }}
-                            className="p-1 rounded-md bg-white/95 hover:bg-rose-50 text-slate-400 hover:text-rose-600 shadow-sm border border-slate-200 cursor-pointer"
-                            title={`Seite ${pNum} löschen`}
-                          >
-                            <Trash2 size={12} />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={handleRedo}
+                          disabled={redoStack.length === 0}
+                          className="h-7 w-7 flex items-center justify-center rounded-lg hover:bg-white disabled:opacity-30 text-slate-700 transition cursor-pointer"
+                          title="Wiederholen (Cmd+Shift+Z)"
+                        >
+                          <Redo2 size={15} />
+                        </button>
                       </div>
 
-                      {annotations.some((a) => a.pageNumber === pNum) && (
-                        <span
-                          className="absolute bottom-2 left-2 w-2 h-2 rounded-full bg-sky-500"
-                          title="Enthält Bearbeitungen"
+                      {/* Dateiname + Auto-Save */}
+                      <div className="flex items-center gap-1.5 bg-slate-100/80 border border-slate-200/70 rounded-xl px-2.5 h-8 focus-within:border-[#0071E3] focus-within:bg-white transition min-w-0">
+                        <button
+                          type="button"
+                          onClick={() => setIsSaveModalOpen(true)}
+                          className="text-emerald-600 hover:text-emerald-700 transition cursor-pointer shrink-0"
+                          title={
+                            lastAutoSavedAt
+                              ? `Automatisch zwischengespeichert um ${lastAutoSavedAt.toLocaleTimeString('de-DE')}`
+                              : 'Automatische Zwischenspeicherung aktiv'
+                          }
+                        >
+                          <CheckCircle2 size={14} />
+                        </button>
+                        <input
+                          type="text"
+                          value={documentTitle}
+                          onChange={(e) => setDocumentTitle(e.target.value)}
+                          placeholder="Dateiname…"
+                          title="Dateiname hier direkt ändern"
+                          className="bg-transparent text-xs font-semibold text-slate-800 focus:outline-none w-28 sm:w-40 truncate"
                         />
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-            )}
+                        <span className="text-[11px] font-mono text-slate-400 select-none">.pdf</span>
+                      </div>
 
-            {/* PDF Viewport Wrapper (Contains scroll area + floating page navigation controls) */}
-            <div className="flex-1 flex flex-col relative overflow-hidden bg-[#E5E5EA]">
+                      {/* 1-Klick Stift-Modus fürs iPad */}
+                      <button
+                        type="button"
+                        onClick={enterSketchMode}
+                        className="hidden md:flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/70 transition cursor-pointer shrink-0"
+                        title="Vollbild-Zeichenmodus für Apple Pencil, Stifte, Lineal & Lineaturen"
+                      >
+                        <Pencil size={13} />
+                        <span>Stift</span>
+                      </button>
+                    </div>
+
+                    {/* Rechts: Seite & Zoom, Hilfslinien, Suchen, Öffnen, Drucken, Speichern */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {/* Seite & Zoom */}
+                      <div className="hidden lg:flex items-center gap-1 bg-slate-100/90 border border-slate-200/70 px-1.5 h-8 rounded-xl">
+                        <button
+                          type="button"
+                          onClick={() => handlePageChange(currentPage - 1, 'top')}
+                          disabled={currentPage <= 1}
+                          className="p-1 rounded-lg hover:bg-white disabled:opacity-30 transition cursor-pointer"
+                          title="Vorherige Seite (←)"
+                        >
+                          <ChevronLeft size={14} />
+                        </button>
+                        <span className="text-xs font-semibold px-1 whitespace-nowrap text-slate-700">
+                          {currentPage} / {numPages}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handlePageChange(currentPage + 1, 'top')}
+                          disabled={currentPage >= numPages}
+                          className="p-1 rounded-lg hover:bg-white disabled:opacity-30 transition cursor-pointer"
+                          title="Nächste Seite (→)"
+                        >
+                          <ChevronRight size={14} />
+                        </button>
+
+                        <div className="w-[1px] h-3.5 bg-slate-300 mx-0.5" />
+
+                        <button
+                          type="button"
+                          onClick={() => setScale((s) => Math.max(0.6, Number((s - 0.2).toFixed(2))))}
+                          className="p-1 rounded-lg hover:bg-white transition cursor-pointer"
+                          title="Verkleinern"
+                        >
+                          <ZoomOut size={14} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={fitPageToScreen}
+                          className="text-[11px] font-mono w-10 text-center text-slate-700 hover:bg-white rounded-md py-0.5 transition cursor-pointer"
+                          title="An Fenster anpassen"
+                        >
+                          {Math.round(scale * 100)}%
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setScale((s) => Math.min(2.5, Number((s + 0.2).toFixed(2))))}
+                          className="p-1 rounded-lg hover:bg-white transition cursor-pointer"
+                          title="Vergrößern"
+                        >
+                          <ZoomIn size={14} />
+                        </button>
+                      </div>
+
+                      {/* Magnetische Hilfslinien */}
+                      <button
+                        type="button"
+                        aria-pressed={guidesEnabled}
+                        onClick={() => {
+                          localStorage.setItem('pdf_tool_alignment_guides', guidesEnabled ? 'off' : 'on');
+                          setGuidesEnabled(!guidesEnabled);
+                        }}
+                        className={`hidden xl:flex items-center justify-center w-8 h-8 rounded-xl border transition cursor-pointer ${
+                          guidesEnabled
+                            ? 'bg-violet-50 text-violet-700 border-violet-200'
+                            : 'bg-slate-100/80 text-slate-500 border-slate-200/70 hover:bg-slate-200/70'
+                        }`}
+                        title={`Ausrichtungs-Hilfslinien: ${guidesEnabled ? 'An' : 'Aus'} (Alt halten zum freien Verschieben)`}
+                      >
+                        <Magnet size={14} />
+                      </button>
+
+                      {/* Suchen */}
+                      <button
+                        type="button"
+                        onClick={() => setShowSearchBar((s) => !s)}
+                        aria-pressed={showSearchBar}
+                        className={`flex items-center gap-1.5 h-8 px-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                          showSearchBar
+                            ? 'bg-[#0071E3] text-white border-[#0071E3] shadow-xs'
+                            : 'bg-slate-100/80 hover:bg-slate-200/70 text-slate-800 border-slate-200/70'
+                        }`}
+                        title="Volltextsuche im Dokument (Cmd+F / Strg+F)"
+                      >
+                        <Search size={14} />
+                        <span className="hidden sm:inline">Suchen</span>
+                      </button>
+
+                      {/* Öffnen */}
+                      <button
+                        type="button"
+                        onClick={() => setIsDocSwitcherOpen(true)}
+                        className="flex items-center gap-1.5 h-8 px-2.5 bg-slate-100/80 hover:bg-slate-200/70 text-slate-800 rounded-xl text-xs font-semibold border border-slate-200/70 transition cursor-pointer"
+                        title="Anderes PDF öffnen, neues Dokument anlegen oder zur Startseite"
+                      >
+                        <FolderOpen size={14} />
+                        <span className="hidden sm:inline">Öffnen</span>
+                      </button>
+
+                      {/* Drucken */}
+                      <button
+                        type="button"
+                        onClick={handlePrint}
+                        disabled={isPrinting || exporting}
+                        className="flex items-center gap-1.5 h-8 px-2.5 bg-slate-100/80 hover:bg-slate-200/70 text-slate-800 rounded-xl text-xs font-semibold border border-slate-200/70 transition disabled:opacity-50 cursor-pointer"
+                        title="Dokument drucken (Cmd+P / Strg+P)"
+                      >
+                        {isPrinting ? <Loader2 size={14} className="animate-spin" /> : <Printer size={14} />}
+                        <span className="hidden md:inline">Drucken</span>
+                      </button>
+
+                      {/* Speichern */}
+                      <button
+                        type="button"
+                        onClick={() => setIsSaveModalOpen(true)}
+                        disabled={exporting}
+                        className="flex items-center gap-1.5 h-8 px-3 bg-[#0071E3] hover:bg-[#0077ED] text-white rounded-xl text-xs font-semibold shadow-xs transition disabled:opacity-60 cursor-pointer"
+                        title="Dokument speichern oder als .pdftool-Projekt sichern (Cmd+S / Strg+S)"
+                      >
+                        {exporting ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />}
+                        <span>Speichern…</span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Collapsible Fulltext Search Bar */}
+                {!isSketchMode && showSearchBar && (
+                  <div className="bg-white border-b border-gray-200 px-4 py-2 flex flex-wrap items-center justify-between gap-3 shadow-sm z-20">
+                    <form onSubmit={handleRunSearch} className="flex items-center gap-2 flex-1 max-w-md">
+                      <Search size={15} className="text-gray-400" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder="Begriff im gesamten PDF suchen…"
+                        autoFocus
+                        className="flex-1 text-xs px-3 py-1.5 rounded-xl border border-gray-300 focus:outline-none focus:border-[#0071E3]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={searching}
+                        className="px-3 py-1.5 bg-[#0071E3] text-white rounded-xl text-xs font-semibold cursor-pointer"
+                      >
+                        {searching ? 'Suche…' : 'Suchen'}
+                      </button>
+                    </form>
+
+                    <div className="flex items-center gap-2 overflow-x-auto">
+                      {searchResults.length > 0 ? (
+                        searchResults.map((hit, idx) => (
+                          <button
+                            key={idx}
+                            onClick={() => setCurrentPage(hit.page)}
+                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold border transition shrink-0 cursor-pointer ${
+                              currentPage === hit.page
+                                ? 'bg-blue-50 border-[#0071E3] text-[#0071E3]'
+                                : 'bg-gray-50 border-gray-200 text-gray-700 hover:bg-gray-100'
+                            }`}
+                            title={hit.snippet}
+                          >
+                            Seite {hit.page}
+                          </button>
+                        ))
+                      ) : searchQuery.trim() && !searching ? (
+                        <span className="text-xs text-gray-400">Keine Treffer</span>
+                      ) : null}
+
+                      <button
+                        onClick={() => setShowSearchBar(false)}
+                        className="p-1 text-gray-400 hover:text-gray-700 cursor-pointer"
+                      >
+                        <X size={15} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Active Tool Banner */}
+                {!isSketchMode && activeTool !== 'select' && (
+                  <div className="bg-[#0071E3] text-white text-xs font-medium py-1.5 px-4 text-center shadow-inner flex items-center justify-center gap-3">
+                    <span>
+                      {activeTool === 'add-text' &&
+                        'Klicke auf die PDF-Seite, um das Textfeld zu platzieren.'}
+                      {activeTool === 'add-form' && 'Klicke auf die Seite, um ein ausfüllbares Formularfeld zu platzieren.'}
+                      {activeTool === 'add-highlight' &&
+                        'Klicke auf die Stelle im PDF, die du mit dem Textmarker hervorheben möchtest.'}
+                      {activeTool === 'add-redaction' &&
+                        'Klicke auf den sensiblen Bereich. Danach kannst du die Methode wählen (Balken, Verpixeln, Weichzeichnen, Milchglas) – beim Speichern wird alles unlesbar eingebrannt.'}
+                    </span>
+                    <button
+                      onClick={() => setActiveTool('select')}
+                      className="underline font-bold hover:opacity-80 cursor-pointer"
+                    >
+                      Fertig / Abbrechen
+                    </button>
+                  </div>
+                )}
+
+                {/* Main Editor Area (Center PDF Viewport + Right Panel + Right Adobe Icon Rail) */}
+                <div className="flex-1 flex overflow-hidden">
+                  {/* PDF Viewport Wrapper */}
+                  <div className="flex-1 flex flex-col relative overflow-hidden bg-[#E5E5EA]">
+                    {/* Schwebende Schnell-Werkzeugleiste links am Dokument (Adobe-Stil) */}
+                    {!isSketchMode && (
+                      <div className="absolute left-3 top-4 z-20">
+                        <PdfFloatingQuickBar
+                          activeTool={activeTool}
+                          onSelectCursor={() => setActiveTool('select')}
+                          onSelectText={() =>
+                            setActiveTool(activeTool === 'add-text' ? 'select' : 'add-text')
+                          }
+                          onSelectHighlight={() =>
+                            setActiveTool(activeTool === 'add-highlight' ? 'select' : 'add-highlight')
+                          }
+                          onSelectRedaction={() =>
+                            setActiveTool(activeTool === 'add-redaction' ? 'select' : 'add-redaction')
+                          }
+                          onOpenSignature={() => setIsSignatureModalOpen(true)}
+                          onEnterSketchMode={enterSketchMode}
+                        />
+                      </div>
+                    )}
               {/* PDF Viewport Scroll Area with Mousewheel / Trackpad Boundary Paging */}
               <div
                 ref={viewportScrollRef}
@@ -4033,14 +3839,172 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
               )}
             </div>
 
-            {/* Right Docked Design & Templates Inspector Sidebar */}
-            {isBackgroundModalOpen && (
+            {/* Right Docked Pages Thumbnails Panel (wie Adobe Acrobat rechts) */}
+            {!isSketchMode && rightPanel === 'pages' && (
+              <div className="w-52 shrink-0 bg-white border-l border-slate-200/85 overflow-y-auto p-3 hidden sm:flex flex-col gap-3 z-10">
+                <div className="flex items-center justify-between px-1">
+                  <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
+                    Seiten ({numPages})
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleRotatePage(currentPage)}
+                      className="flex items-center gap-1 text-[11px] font-semibold text-slate-600 hover:text-[#0071E3] px-1.5 py-0.5 rounded hover:bg-slate-100 transition cursor-pointer"
+                      title="Aktuelle Seite um 90° drehen"
+                    >
+                      <RotateCw size={12} />
+                      <span>90°</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRightPanel('none')}
+                      className="p-1 rounded text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                      title="Seitenleiste einklappen"
+                    >
+                      <PanelRightClose size={13} />
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex flex-col gap-1.5 pb-2 border-b border-slate-100">
+                  <button
+                    type="button"
+                    onClick={handleAddBlankPage}
+                    className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-sky-50 hover:bg-sky-100 text-sky-700 rounded-xl text-xs font-semibold transition cursor-pointer"
+                    title="Fügt eine leere A4-Seite am Ende des Dokuments ein"
+                  >
+                    <Plus size={14} />
+                    <span>Leere Seite</span>
+                  </button>
+
+                  <label className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-xl text-xs font-semibold cursor-pointer transition border border-slate-200/70">
+                    <FileStack size={14} />
+                    <span>PDF anhängen</span>
+                    <input
+                      type="file"
+                      accept="application/pdf"
+                      className="hidden"
+                      onChange={(e) => {
+                        if (e.target.files?.[0]) handleAppendSecondPdf(e.target.files[0]);
+                      }}
+                    />
+                  </label>
+
+                  {onOpenMergeTab && (
+                    <button
+                      type="button"
+                      onClick={onOpenMergeTab}
+                      className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-semibold transition border border-indigo-200/60 cursor-pointer"
+                    >
+                      <FileStack size={14} />
+                      <span>Alle Seiten sortieren</span>
+                    </button>
+                  )}
+                </div>
+
+                {/* Pages List (mit echten gerenderten Thumbnails) */}
+                <div className="flex flex-col gap-2.5">
+                  {Array.from({ length: numPages }, (_, i) => i + 1).map((pNum) => {
+                    const thumb = pageThumbnails[pNum];
+                    const isCurrent = currentPage === pNum;
+                    return (
+                      <div
+                        key={pNum}
+                        className={`relative p-2 rounded-xl flex flex-col items-center border-2 transition group ${
+                          isCurrent
+                            ? 'border-sky-500 bg-sky-50/60 shadow-xs'
+                            : 'border-transparent hover:bg-slate-100'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handlePageChange(pNum, 'top')}
+                          className="w-full flex flex-col items-center cursor-pointer"
+                        >
+                          <div
+                            className="w-24 aspect-[1/1.38] border border-slate-200 rounded-md overflow-hidden flex items-center justify-center shadow-xs transition-colors bg-white"
+                            style={{
+                              backgroundColor: asDesign(pageBackgrounds[pNum] || '#FFFFFF').start,
+                            }}
+                          >
+                            {thumb ? (
+                              <img
+                                src={thumb}
+                                alt={`Vorschau Seite ${pNum}`}
+                                className="w-full h-full object-contain"
+                              />
+                            ) : (
+                              <FileText
+                                size={22}
+                                className={
+                                  pageBackgrounds[pNum] && pageBackgrounds[pNum] !== '#FFFFFF'
+                                    ? 'text-white/60'
+                                    : isCurrent
+                                    ? 'text-sky-600'
+                                    : 'text-slate-300'
+                                }
+                              />
+                            )}
+                          </div>
+                          <span className={`text-xs mt-1.5 ${isCurrent ? 'font-bold text-sky-700' : 'font-medium text-slate-600'}`}>
+                            Seite {pNum}
+                          </span>
+                        </button>
+
+                        {/* Rotate & Delete Page Buttons */}
+                        <div className="absolute top-2 right-2 flex items-center gap-1 opacity-0 group-hover:opacity-100 transition">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleRotatePage(pNum);
+                            }}
+                            className="p-1 rounded-md bg-white/95 hover:bg-sky-50 text-slate-500 hover:text-sky-600 shadow-sm border border-slate-200 cursor-pointer"
+                            title={`Seite ${pNum} drehen`}
+                          >
+                            <RotateCw size={12} />
+                          </button>
+
+                          {numPages > 1 && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeletePage(pNum);
+                              }}
+                              className="p-1 rounded-md bg-white/95 hover:bg-rose-50 text-slate-400 hover:text-rose-600 shadow-sm border border-slate-200 cursor-pointer"
+                              title={`Seite ${pNum} löschen`}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+
+                        {annotations.some((a) => a.pageNumber === pNum) && (
+                          <span
+                            className="absolute bottom-2 left-2 w-2 h-2 rounded-full bg-sky-500"
+                            title="Enthält Bearbeitungen"
+                          />
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Right Docked Design, Layers & Templates Inspector Sidebar */}
+            {!isSketchMode && isBackgroundModalOpen && (
               <PageDesignSidebar
                 currentPage={currentPage}
                 numPages={numPages}
                 design={currentDesign}
                 activeTab={designSidebarTab}
-                onChangeTab={setDesignSidebarTab}
+                onChangeTab={(tab) => {
+                  setDesignSidebarTab(tab);
+                  setRightPanel(tab === 'layers' ? 'layers' : 'design');
+                }}
                 selectedMotifIndex={selectedMotifIndex}
                 onSelectMotifIndex={setSelectedMotifIndex}
                 motifEditOnPage={motifEditOnPage}
@@ -4052,7 +4016,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                   setSelectedMotifIndex(-1);
                 }}
                 onClose={() => {
-                  setIsBackgroundModalOpen(false);
+                  setRightPanel('none');
                   setMotifEditOnPage(false);
                   setSelectedMotifIndex(-1);
                 }}
@@ -4128,6 +4092,79 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                   />
                 }
               />
+            )}
+
+            {/* Rechte Adobe-Icon-Leiste (Seiten-Miniaturen · Ebenen · Design & Vorlagen) */}
+            {!isSketchMode && (
+              <aside
+                aria-label="Seiten, Ebenen und Design"
+                className="w-11 shrink-0 bg-white border-l border-slate-200/85 hidden sm:flex flex-col items-center py-2.5 gap-2 z-20 select-none"
+              >
+                {(() => {
+                  const pageElementCount =
+                    annotations.filter((a) => a.pageNumber === currentPage).length +
+                    currentDesign.motifs.length;
+                  const hasCustomDesign =
+                    Boolean(pageBackgrounds[currentPage]) &&
+                    pageBackgrounds[currentPage] !== '#FFFFFF';
+
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => toggleRightPanel('pages')}
+                        aria-pressed={rightPanel === 'pages'}
+                        title={`Seiten-Miniaturen (${numPages})`}
+                        className={`relative w-8 h-9 rounded-xl flex flex-col items-center justify-center transition cursor-pointer ${
+                          rightPanel === 'pages'
+                            ? 'bg-sky-600 text-white shadow-xs'
+                            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                        }`}
+                      >
+                        <BookOpen size={15} />
+                        <span className="text-[9px] font-bold leading-none mt-0.5">{numPages}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleRightPanel('layers')}
+                        aria-pressed={rightPanel === 'layers'}
+                        title={`Ebenen auf Seite ${currentPage} (${pageElementCount})`}
+                        className={`relative w-8 h-9 rounded-xl flex flex-col items-center justify-center transition cursor-pointer ${
+                          rightPanel === 'layers'
+                            ? 'bg-violet-600 text-white shadow-xs'
+                            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                        }`}
+                      >
+                        <Layers size={15} />
+                        {pageElementCount > 0 && (
+                          <span className="text-[9px] font-bold leading-none mt-0.5">{pageElementCount}</span>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => toggleRightPanel('design')}
+                        aria-pressed={rightPanel === 'design'}
+                        title="Hintergrund, Texturen, Motive & Karten-Vorlagen"
+                        className={`relative w-8 h-9 rounded-xl flex flex-col items-center justify-center transition cursor-pointer ${
+                          rightPanel === 'design'
+                            ? 'bg-purple-600 text-white shadow-xs'
+                            : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                        }`}
+                      >
+                        <Palette size={15} />
+                        {hasCustomDesign && rightPanel !== 'design' && (
+                          <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-purple-600" />
+                        )}
+                      </button>
+                    </>
+                  );
+                })()}
+              </aside>
+            )}
+          </div>
+              </>
             )}
           </div>
         </div>

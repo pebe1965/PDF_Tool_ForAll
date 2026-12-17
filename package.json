@@ -1,7 +1,7 @@
 {
   "name": "pdf-tool-forall",
   "private": true,
-  "version": "1.46.0",
+  "version": "1.47.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -11,6 +11,7 @@
     "build:mobile": "tsc && vite build --config vite.mobile.config.ts"
   },
   "dependencies": {
+    "@cantoo/pdf-lib": "^2.11.1",
     "clsx": "^2.1.1",
     "lucide-react": "^1.0.0",
     "pdf-lib": "^1.17.1",

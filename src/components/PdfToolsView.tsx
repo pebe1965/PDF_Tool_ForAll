@@ -45,9 +45,11 @@ interface PdfToolsViewProps {
   onGoHome?: () => void;
   incomingFile?: { file: File; section?: 'einvoice' | 'split' } | null;
   onConsumeIncomingFile?: () => void;
+  externalSection?: ToolSection;
+  embedded?: boolean;
 }
 
-type ToolSection = 'split' | 'compress' | 'einvoice' | 'compare' | 'images_meta';
+export type ToolSection = 'split' | 'compress' | 'einvoice' | 'compare' | 'images_meta';
 
 function formatBytes(bytes: number): string {
   if (bytes <= 0) return '0 KB';
@@ -63,8 +65,16 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
   onGoHome,
   incomingFile,
   onConsumeIncomingFile,
+  externalSection,
+  embedded = false,
 }) => {
-  const [activeTool, setActiveTool] = useState<ToolSection>('split');
+  const [activeTool, setActiveTool] = useState<ToolSection>(externalSection || 'split');
+
+  useEffect(() => {
+    if (externalSection) {
+      setActiveTool(externalSection);
+    }
+  }, [externalSection]);
   const [localPdfBytes, setLocalPdfBytes] = useState<ArrayBuffer | null>(null);
   const [localFileName, setLocalFileName] = useState<string>('');
 
@@ -399,36 +409,60 @@ export const PdfToolsView: React.FC<PdfToolsViewProps> = ({
     }
   };
 
+  const activeToolMeta: Record<ToolSection, { label: string; icon: typeof Scissors }> = {
+    split: { label: 'PDF teilen', icon: Scissors },
+    compress: { label: 'PDF komprimieren', icon: Minimize2 },
+    einvoice: { label: 'E-Rechnung (ZUGFeRD / XRechnung)', icon: FileSpreadsheet },
+    compare: { label: 'Dokumente vergleichen', icon: GitCompare },
+    images_meta: { label: 'Als Bilder exportieren & Metadaten', icon: ShieldCheck },
+  };
+
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden aurora-app-bg">
-      {/* Sub-Navigation Bar (Aurora Emerald-Teal Akzent) */}
+    <div className={`flex flex-col ${embedded ? 'h-full' : 'h-[calc(100vh-59px)]'} overflow-hidden aurora-app-bg`}>
+      {/* Sub-Navigation Bar (kompakt im eingebetteten Adobe-Arbeitsbereich) */}
       <div className="bg-white/95 backdrop-blur border-b border-slate-200/80 px-5 py-2.5 flex flex-wrap items-center justify-between gap-3 z-20">
-        <div className="flex flex-wrap items-center gap-1.5">
-          {[
-            { id: 'split', label: 'PDF Teilen', icon: Scissors },
-            { id: 'compress', label: 'Komprimieren', icon: Minimize2 },
-            { id: 'einvoice', label: 'E-Rechnung (ZUGFeRD)', icon: FileSpreadsheet },
-            { id: 'compare', label: 'Vertrags-Vergleich', icon: GitCompare },
-            { id: 'images_meta', label: 'PDF ➔ Bilder & Datenschutz', icon: ShieldCheck },
-          ].map((item) => {
-            const Icon = item.icon;
-            const active = activeTool === item.id;
-            return (
-              <button
-                key={item.id}
-                onClick={() => setActiveTool(item.id as ToolSection)}
-                className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
-                  active
-                    ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
-                    : 'bg-slate-100/90 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700'
-                }`}
-              >
-                <Icon size={14} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {embedded ? (
+          <div className="flex items-center gap-2">
+            {(() => {
+              const Icon = activeToolMeta[activeTool].icon;
+              return (
+                <div className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                  <Icon size={15} />
+                </div>
+              );
+            })()}
+            <h2 className="text-sm font-bold text-slate-900">
+              {activeToolMeta[activeTool].label}
+            </h2>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              { id: 'split', label: 'PDF Teilen', icon: Scissors },
+              { id: 'compress', label: 'Komprimieren', icon: Minimize2 },
+              { id: 'einvoice', label: 'E-Rechnung (ZUGFeRD)', icon: FileSpreadsheet },
+              { id: 'compare', label: 'Vertrags-Vergleich', icon: GitCompare },
+              { id: 'images_meta', label: 'PDF ➔ Bilder & Datenschutz', icon: ShieldCheck },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = activeTool === item.id;
+              return (
+                <button
+                  key={item.id}
+                  onClick={() => setActiveTool(item.id as ToolSection)}
+                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                    active
+                      ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20'
+                      : 'bg-slate-100/90 text-slate-700 hover:bg-emerald-50 hover:text-emerald-700'
+                  }`}
+                >
+                  <Icon size={14} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {/* Active File Indicator + Upload Button */}
         <div className="flex items-center gap-2">

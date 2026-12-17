@@ -36,6 +36,7 @@ interface PdfMergeViewProps {
   onGoHome?: () => void;
   incomingFiles?: File[] | null;
   onConsumeIncomingFiles?: () => void;
+  embedded?: boolean;
 }
 
 interface PagePreviewModalProps {
@@ -452,6 +453,7 @@ export const PdfMergeView: React.FC<PdfMergeViewProps> = ({
   onGoHome,
   incomingFiles,
   onConsumeIncomingFiles,
+  embedded = false,
 }) => {
   const [pages, setPages] = useState<MergePageItem[]>([]);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -722,7 +724,7 @@ export const PdfMergeView: React.FC<PdfMergeViewProps> = ({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-64px)] overflow-hidden aurora-app-bg">
+    <div className={`flex flex-col ${embedded ? 'h-full' : 'h-[calc(100vh-59px)]'} overflow-hidden aurora-app-bg`}>
       {/* Top Action Bar (Aurora Indigo Akzent) */}
       <div className="min-h-[54px] bg-white/95 backdrop-blur border-b border-slate-200/80 px-5 py-1.5 flex flex-wrap items-center justify-between gap-2 z-20">
         <div className="flex flex-wrap items-center gap-2.5">
