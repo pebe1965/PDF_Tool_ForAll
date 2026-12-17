@@ -4,6 +4,8 @@ Toolbox – PDF, Bilder & mehr — Lokaler Produktions-Server
 Startet die Anwendung ohne externe Abhängigkeiten auf macOS und Windows.
 """
 
+from __future__ import annotations
+
 import os
 import re
 import sys
