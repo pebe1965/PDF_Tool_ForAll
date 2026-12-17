@@ -21,6 +21,7 @@ import {
   Table2,
   Minus,
   StickyNote,
+  ListOrdered,
 } from 'lucide-react';
 import type { Annotation, TextArtAnnotation } from '../types/pdf';
 import { occasions, type Motif } from '../lib/pageDesign';
@@ -150,6 +151,13 @@ function describeAnnotation(ann: Annotation): {
         subtitle: ann.resolved ? 'Kommentar · Erledigt' : 'Kommentar-Notiz',
         swatch: ann.color || '#FEF08A',
         icon: <StickyNote size={13} className="text-amber-600" />,
+      };
+    case 'workflow-steps':
+      return {
+        title: ann.heading?.trim() || 'Schritt-Anleitung',
+        subtitle: `Workflow · ${ann.steps.length} Schritte (${ann.style})`,
+        swatch: ann.accentColor,
+        icon: <ListOrdered size={13} className="text-sky-600" />,
       };
     case 'signature':
       return {

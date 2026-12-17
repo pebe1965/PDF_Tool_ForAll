@@ -35,6 +35,7 @@ import {
 import { classifyLine } from './a4Pagination';
 import { pdfjsLib } from './pdfWorker';
 import { getFontFamilyCss, renderTextArtToPngBytes } from './textArtHelper';
+import { renderWorkflowStepsToPngBytes } from './workflowRenderer';
 import {
   hexToRgbaCss,
   createAngleLinearGradient,
@@ -1159,6 +1160,23 @@ export async function applyAnnotationsToPdf(
         }
       } catch (err) {
         console.error('Fehler beim Zeichnen des Symbols:', err);
+        throw err;
+      }
+    } else if (ann.type === 'workflow-steps') {
+      try {
+        const wfW = Math.max(120, ann.width * pageWidth);
+        const { bytes, drawWidthPt, drawHeightPt } = await renderWorkflowStepsToPngBytes(ann, wfW);
+        const wfImg = await pdfDoc.embedPng(bytes);
+        const wfX = ann.x * pageWidth;
+        const wfY = pageHeight - ann.y * pageHeight - drawHeightPt;
+        page.drawImage(wfImg, {
+          x: Math.max(0, wfX),
+          y: wfY,
+          width: drawWidthPt,
+          height: drawHeightPt,
+        });
+      } catch (err) {
+        console.error('Fehler beim Zeichnen der Schritt-für-Schritt-Anleitung:', err);
         throw err;
       }
     } else if (ann.type === 'table') {

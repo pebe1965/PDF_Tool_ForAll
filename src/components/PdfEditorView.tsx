@@ -118,6 +118,7 @@ import {
   type AiTemplateBlueprint,
 } from '../lib/aiTemplateGenerator';
 import { TextArtModal } from './TextArtModal';
+import { WorkflowStepsModal } from './WorkflowStepsModal';
 import { SaveDocumentModal } from './SaveDocumentModal';
 import { WorkspaceQuickFiles } from './WorkspaceQuickFiles';
 import { saveBlobToWorkspaceFolder } from '../lib/workspaceFolders';
@@ -139,6 +140,7 @@ import {
   FreehandDrawingAnnotation,
   TextArtAnnotation,
   TableAnnotation,
+  WorkflowStepsAnnotation,
   PdfFormFieldItem,
 } from '../types/pdf';
 import {
@@ -246,6 +248,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   const [isTextArtModalOpen, setIsTextArtModalOpen] = useState(false);
   const [isRedactSearchOpen, setIsRedactSearchOpen] = useState(false);
   const [editingTextArt, setEditingTextArt] = useState<TextArtAnnotation | null>(null);
+  const [editingWorkflow, setEditingWorkflow] = useState<WorkflowStepsAnnotation | null>(null);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [isDocSwitcherOpen, setIsDocSwitcherOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1480,6 +1483,55 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     setActiveTool('select');
   };
 
+  // 1-Klick Schritt-für-Schritt-Anleitung (mitwachsend, proportional skalierbar, Schnell-Eingabe-Modal)
+  const handleInsertWorkflowSteps = () => {
+    const currentBg = pageBackgrounds[currentPage] || '#FFFFFF';
+    const isDark = (() => {
+      const clean = asDesign(currentBg).start.replace('#', '');
+      if (clean.length !== 6) return false;
+      const num = parseInt(clean, 16);
+      return (((num >> 16) & 255) * 299 + ((num >> 8) & 255) * 587 + (num & 255) * 114) / 1000 < 128;
+    })();
+    const stamp = Date.now();
+    const newWf: WorkflowStepsAnnotation = {
+      id: `wf_${stamp}`,
+      type: 'workflow-steps',
+      pageNumber: currentPage,
+      x: 0.08,
+      y: 0.14,
+      width: 0.84,
+      heading: 'Schritt-für-Schritt-Anleitung',
+      subheading: 'Folge diesen Schritten der Reihe nach.',
+      style: 'timeline',
+      theme: isDark ? 'dark' : 'light',
+      accentColor: isDark ? '#F59E0B' : '#0071E3',
+      fontScale: 1,
+      steps: [
+        {
+          id: `step_${stamp}_1`,
+          title: 'Vorbereitung',
+          description: 'Öffne die benötigte Datei oder Anwendung und prüfe alle Voraussetzungen.',
+          badge: 'Start',
+          tip: 'Tipp: Halte Zugangsdaten oder Vorlagen direkt griffbereit.',
+        },
+        {
+          id: `step_${stamp}_2`,
+          title: 'Workflow ausführen',
+          description: 'Führe die gewünschten Einstellungen durch und starte den eigentlichen Arbeitsschritt.',
+        },
+        {
+          id: `step_${stamp}_3`,
+          title: 'Ergebnis prüfen & speichern',
+          description: 'Kontrolliere das Ergebnis auf Vollständigkeit und speichere oder teile die Datei.',
+          badge: 'Fertig',
+        },
+      ],
+    };
+    pushAnnotationsChange((prev) => [...prev, newWf]);
+    setSelectedAnnId(newWf.id);
+    setActiveTool('select');
+  };
+
   // 1-Klick Layout-Bausteine (Kapitel-Kopf, Prompt-Box, Feature-Karte, Link-Zeile, Kopf-/Fußzeile, Spalten)
   const handleInsertLayoutBlock = (
     kind:
@@ -2091,6 +2143,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     if (ann.type === 'drawing') return;
     const copy = {
       ...ann,
+      ...(ann.type === 'workflow-steps' ? { steps: ann.steps.map((s) => ({ ...s })) } : {}),
       id: `${ann.type}_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
       x: Math.min(0.92, ann.x + 0.03),
       y: Math.min(0.92, ann.y + 0.03),
@@ -3138,6 +3191,18 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
               Layout-Bausteine (1-Klick)
             </div>
+            <button
+              type="button"
+              onClick={handleInsertWorkflowSteps}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-sky-50 to-indigo-50 hover:from-sky-100 hover:to-indigo-100 text-sky-900 border border-sky-200 hover:border-sky-300 transition cursor-pointer text-left"
+              title="Mitwachsende, proportional skalierbare Schritt-für-Schritt-Anleitung mit 3 Designs & Schnell-Eingabe"
+            >
+              <ListOrdered size={14} className="text-sky-600 shrink-0" />
+              <div className="min-w-0">
+                <div className="truncate">Schritt-für-Schritt (Workflow)</div>
+                <div className="text-[10px] font-normal text-sky-700/80 truncate">Mitwachsend &amp; skalierbar</div>
+              </div>
+            </button>
             <button
               type="button"
               onClick={() => handleInsertLayoutBlock('chapter-header')}
@@ -4583,6 +4648,7 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                       onDuplicateAnnotation={handleDuplicateAnnotation}
                       onReorderAnnotation={handleReorderAnnotation}
                       onEditTextArt={handleEditTextArt}
+                      onEditWorkflowSteps={(wf) => setEditingWorkflow(wf)}
                       onBatchUpdateAnnotations={pushAnnotationsChange}
                       allowMarquee={!isDrawingOverlayActive && activeTool === 'select'}
                       selectedAnnotationId={isDrawingOverlayActive ? null : selectedAnnId}
@@ -5113,6 +5179,17 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
         }}
         onInsert={handleSaveTextArt}
         initialData={editingTextArt}
+      />
+
+      {/* Workflow Schritt-für-Schritt Editor Modal */}
+      <WorkflowStepsModal
+        isOpen={Boolean(editingWorkflow)}
+        annotation={editingWorkflow}
+        onClose={() => setEditingWorkflow(null)}
+        onSave={(updated) => {
+          handleUpdateAnnotation(updated);
+          setEditingWorkflow(null);
+        }}
       />
 
       {/* Save & Rename Document Modal (PDF Export, Editable .pdftool Project, or Internal Draft) */}

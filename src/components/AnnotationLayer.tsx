@@ -50,6 +50,8 @@ import {
   ChevronDown,
   Group,
   Ungroup,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import {
   TextAnnotation,
@@ -65,6 +67,8 @@ import {
   FreehandDrawingAnnotation,
   TextArtAnnotation,
   TableAnnotation,
+  WorkflowStepsAnnotation,
+  WorkflowStepsStyle,
   Annotation,
 } from '../types/pdf';
 import { classifyLine } from '../lib/a4Pagination';
@@ -131,6 +135,7 @@ interface AnnotationLayerProps {
   onDuplicateAnnotation?: (ann: Annotation) => void;
   onReorderAnnotation?: (id: string, action: 'bringToFront' | 'sendToBack') => void;
   onEditTextArt?: (art: TextArtAnnotation) => void;
+  onEditWorkflowSteps?: (wf: WorkflowStepsAnnotation) => void;
   /** Batch-Update für gemeinsames Verschieben, Gruppieren, Duplizieren & Löschen (1 Undo-Schritt) */
   onBatchUpdateAnnotations?: (updater: (prev: Annotation[]) => Annotation[]) => void;
   /** Erlaubt das Aufziehen eines Auswahlrahmens mit der Maus (im Auswählen-Modus) */
@@ -1513,6 +1518,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
   onDuplicateAnnotation,
   onReorderAnnotation,
   onEditTextArt,
+  onEditWorkflowSteps,
   onBatchUpdateAnnotations,
   allowMarquee = false,
   selectedAnnotationId,
@@ -1585,6 +1591,14 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     lockAspectRatio: boolean;
   } | null>(null);
 
+  // Proportionale Skalierung für Workflow-Anleitungen (Breite + Schrift/Abstände zusammen)
+  const [resizingWorkflow, setResizingWorkflow] = useState<{
+    id: string;
+    startX: number;
+    initialW: number;
+    initialFontScale: number;
+  } | null>(null);
+
   const pageAnnotations = annotations.filter((a) => a.pageNumber === pageNumber);
 
   // Hilfsfunktion: normalisierte Box (0..1) für jedes Element ermitteln
@@ -1608,6 +1622,20 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
     }
     if (obj.type === 'note') {
       return { x: obj.x, y: obj.y, width: 0.04, height: 0.04 };
+    }
+    if (obj.type === 'workflow-steps') {
+      const origin = containerRef.current?.getBoundingClientRect();
+      const el = containerRef.current?.querySelector(`[data-workflow-ann-id="${obj.id}"]`) as HTMLElement | null;
+      if (origin && el && pageWidth > 0 && pageHeight > 0) {
+        const r = el.getBoundingClientRect();
+        return {
+          x: (r.left - origin.left) / pageWidth,
+          y: (r.top - origin.top) / pageHeight,
+          width: Math.max(0.15, r.width / pageWidth),
+          height: Math.max(0.06, r.height / pageHeight),
+        };
+      }
+      return { x: obj.x, y: obj.y, width: obj.width, height: 0.25 };
     }
     return { x: obj.x, y: obj.y, width: obj.width, height: obj.height };
   };
@@ -1805,6 +1833,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       | ShapeAnnotation
       | TextArtAnnotation
       | TableAnnotation
+      | WorkflowStepsAnnotation
   ) => {
     e.stopPropagation();
 
@@ -1870,8 +1899,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       const rect = textSizes.get(obj.id);
       return [{ id: obj.id, x: rect ? (rect.left - origin.left) / pageWidth : obj.x,
         y: rect ? (rect.top - origin.top) / pageHeight : obj.y,
-        width: obj.type === 'text' ? (rect?.width ?? pageWidth * .3) / pageWidth : obj.type === 'note' ? 0.04 : obj.width,
-        height: obj.type === 'text' ? (rect?.height ?? pageHeight * .04) / pageHeight : obj.type === 'note' ? 0.04 : obj.height }];
+        width: obj.type === 'text' ? (rect?.width ?? pageWidth * .3) / pageWidth : obj.type === 'note' ? 0.04 : obj.type === 'workflow-steps' ? obj.width : obj.width,
+        height: obj.type === 'text' ? (rect?.height ?? pageHeight * .04) / pageHeight : obj.type === 'note' ? 0.04 : obj.type === 'workflow-steps' ? (getAnnotationNormBox(obj)?.height ?? 0.25) : obj.height }];
     });
     const box = boxes.find(item => item.id === ann.id)!;
     setDragStartPos({
@@ -2112,6 +2141,15 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       const y = alignAxis(dragStartPos.initialAnnY + deltaY, annHeight, targets.y, pageHeight, minY, maxY);
       setGuides({ x: x.guide, y: y.guide });
       onUpdateAnnotation({ ...ann, x: x.position + dragStartPos.offsetX, y: y.position + dragStartPos.offsetY });
+    } else if (resizingWorkflow) {
+      e.preventDefault();
+      const ann = annotations.find((a) => a.id === resizingWorkflow.id) as WorkflowStepsAnnotation | undefined;
+      if (!ann || ann.type !== 'workflow-steps') return;
+      const deltaW = (e.clientX - resizingWorkflow.startX) / pageWidth;
+      const newW = Math.max(0.28, Math.min(0.96 - ann.x, resizingWorkflow.initialW + deltaW));
+      const ratio = newW / Math.max(0.1, resizingWorkflow.initialW);
+      const newFontScale = Math.max(0.65, Math.min(1.65, Number((resizingWorkflow.initialFontScale * ratio).toFixed(3))));
+      onUpdateAnnotation({ ...ann, width: newW, fontScale: newFontScale });
     } else if (resizingTextId && resizeTextStartPos) {
       e.preventDefault();
 
@@ -2304,6 +2342,12 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       } catch (_) {}
       setResizingImage(null);
     }
+    if (resizingWorkflow) {
+      try {
+        (e.target as HTMLElement).releasePointerCapture(e.pointerId);
+      } catch (_) {}
+      setResizingWorkflow(null);
+    }
   };
 
   return (
@@ -2463,6 +2507,386 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               onStartRightResize={(e) => handlePointerDownImageResize(e, ann as ImageAnnotation, 'right')}
               onStartBottomResize={(e) => handlePointerDownImageResize(e, ann as ImageAnnotation, 'bottom')}
             />
+          );
+        }
+
+        if (ann.type === 'workflow-steps') {
+          const wf = ann as WorkflowStepsAnnotation;
+          const leftPx = wf.x * pageWidth;
+          const topPx = wf.y * pageHeight;
+          const widthPx = Math.max(140, wf.width * pageWidth);
+          const k = Math.max(0.55, Math.min(1.8, (wf.fontScale ?? 1) * (widthPx / 460)));
+          const isDark = wf.theme === 'dark';
+          const accent = wf.accentColor || (isDark ? '#F59E0B' : '#0071E3');
+          const cleanHex = accent.replace('#', '');
+          const colInt = cleanHex.length === 6 ? parseInt(cleanHex, 16) : 0;
+          const accentIsLight = cleanHex.length === 6 && (((colInt >> 16) & 255) * 299 + ((colInt >> 8) & 255) * 587 + (colInt & 255) * 114) / 1000 > 165;
+          const accentText = accentIsLight ? '#0F172A' : '#FFFFFF';
+          const titleColor = isDark ? '#FFFFFF' : '#0F172A';
+          const bodyColor = isDark ? '#CBD5E1' : '#475569';
+          const mutedColor = isDark ? '#94A3B8' : '#64748B';
+          const borderColor = isDark ? 'rgba(148, 163, 184, 0.28)' : 'rgba(15, 23, 42, 0.12)';
+          const cardBg = isDark ? 'rgba(15, 23, 42, 0.78)' : '#FFFFFF';
+          const tipBg = isDark ? 'rgba(2, 6, 23, 0.65)' : '#F8FAFC';
+
+          return (
+            <div
+              key={wf.id}
+              data-workflow-ann-id={wf.id}
+              style={{
+                position: 'absolute',
+                left: `${leftPx}px`,
+                top: `${topPx}px`,
+                width: `${widthPx}px`,
+                padding: `${12 * k}px`,
+                zIndex: isSelected ? 36 : 15,
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectAnnotation(wf.id);
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onEditWorkflowSteps?.(wf);
+              }}
+              onPointerDown={(e) => handlePointerDownDrag(e, wf)}
+              className={`pointer-events-auto cursor-move touch-none rounded-xl transition-shadow ${
+                isSelected
+                  ? 'ring-2 ring-[#0071E3] ring-offset-1 shadow-lg'
+                  : 'hover:ring-1 hover:ring-sky-400/70'
+              }`}
+            >
+              {/* Kopfzeile der Workflow-Anleitung */}
+              {(wf.heading?.trim() || wf.subheading?.trim()) && (
+                <div style={{ marginBottom: `${10 * k}px` }}>
+                  {wf.heading?.trim() && (
+                    <div
+                      style={{
+                        fontSize: `${18 * k}px`,
+                        lineHeight: 1.25,
+                        fontWeight: 700,
+                        color: titleColor,
+                      }}
+                    >
+                      {wf.heading}
+                    </div>
+                  )}
+                  {wf.subheading?.trim() && (
+                    <div
+                      style={{
+                        fontSize: `${10.5 * k}px`,
+                        lineHeight: 1.4,
+                        color: mutedColor,
+                        marginTop: `${3 * k}px`,
+                      }}
+                    >
+                      {wf.subheading}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Schritte */}
+              <div
+                className="relative"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: `${(wf.style === 'cards' ? 10 : wf.style === 'compact' ? 8 : 14) * k}px`,
+                }}
+              >
+                {wf.style === 'timeline' && wf.steps.length > 1 && (
+                  <div
+                    className="pointer-events-none absolute"
+                    style={{
+                      left: `${11 * k}px`,
+                      top: `${12 * k}px`,
+                      bottom: `${12 * k}px`,
+                      width: `${Math.max(1.5, 2 * k)}px`,
+                      backgroundColor: accent,
+                      opacity: isDark ? 0.35 : 0.25,
+                    }}
+                  />
+                )}
+
+                {wf.steps.map((step, idx) => {
+                  const numLabel = String(idx + 1).padStart(2, '0');
+                  return (
+                    <div
+                      key={step.id}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'flex-start',
+                        gap: wf.style === 'cards' ? 0 : `${(wf.style === 'timeline' ? 12 : 10) * k}px`,
+                        ...(wf.style === 'cards'
+                          ? {
+                              flexDirection: 'column' as const,
+                              backgroundColor: cardBg,
+                              border: `${Math.max(1, 1 * k)}px solid ${borderColor}`,
+                              borderRadius: `${8 * k}px`,
+                              padding: `${12 * k}px ${14 * k}px`,
+                            }
+                          : wf.style === 'compact' && idx > 0
+                          ? {
+                              borderTop: `${Math.max(0.8, 0.8 * k)}px solid ${borderColor}`,
+                              paddingTop: `${8 * k}px`,
+                            }
+                          : {}),
+                      }}
+                    >
+                      {wf.style === 'timeline' && (
+                        <div
+                          className="shrink-0 flex items-center justify-center font-bold relative z-10"
+                          style={{
+                            width: `${24 * k}px`,
+                            height: `${24 * k}px`,
+                            borderRadius: `${7 * k}px`,
+                            backgroundColor: accent,
+                            color: accentText,
+                            fontSize: `${10 * k}px`,
+                          }}
+                        >
+                          {numLabel}
+                        </div>
+                      )}
+
+                      {wf.style === 'compact' && (
+                        <div
+                          className="shrink-0 font-bold"
+                          style={{
+                            width: `${18 * k}px`,
+                            color: accent,
+                            fontSize: `${11 * k}px`,
+                            lineHeight: 1.35,
+                          }}
+                        >
+                          {numLabel}
+                        </div>
+                      )}
+
+                      {wf.style === 'cards' && (
+                        <div className="flex items-center gap-1.5" style={{ marginBottom: `${5 * k}px` }}>
+                          <span
+                            className="font-bold uppercase"
+                            style={{
+                              backgroundColor: accent,
+                              color: accentText,
+                              fontSize: `${8.5 * k}px`,
+                              padding: `${2 * k}px ${6 * k}px`,
+                              borderRadius: `${4 * k}px`,
+                            }}
+                          >
+                            SCHRITT {numLabel}
+                          </span>
+                          {step.badge?.trim() && (
+                            <span
+                              className="font-bold"
+                              style={{
+                                color: accent,
+                                backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+                                fontSize: `${8.5 * k}px`,
+                                padding: `${2 * k}px ${6 * k}px`,
+                                borderRadius: `${4 * k}px`,
+                              }}
+                            >
+                              {step.badge}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div
+                            style={{
+                              fontSize: `${12.5 * k}px`,
+                              lineHeight: 1.3,
+                              fontWeight: 700,
+                              color: titleColor,
+                            }}
+                          >
+                            {step.title}
+                          </div>
+                          {wf.style !== 'cards' && step.badge?.trim() && (
+                            <span
+                              className="shrink-0 font-bold"
+                              style={{
+                                color: accent,
+                                backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)',
+                                fontSize: `${8.5 * k}px`,
+                                padding: `${2 * k}px ${6 * k}px`,
+                                borderRadius: `${4 * k}px`,
+                              }}
+                            >
+                              {step.badge}
+                            </span>
+                          )}
+                        </div>
+
+                        {step.description?.trim() && (
+                          <div
+                            style={{
+                              fontSize: `${10.2 * k}px`,
+                              lineHeight: 1.42,
+                              color: bodyColor,
+                              marginTop: `${3 * k}px`,
+                              whiteSpace: 'pre-wrap',
+                            }}
+                          >
+                            {step.description}
+                          </div>
+                        )}
+
+                        {step.tip?.trim() && (
+                          <div
+                            style={{
+                              marginTop: `${6 * k}px`,
+                              backgroundColor: tipBg,
+                              border: `${Math.max(0.8, 0.8 * k)}px solid ${borderColor}`,
+                              borderLeft: `${3 * k}px solid ${accent}`,
+                              borderRadius: `${4 * k}px`,
+                              padding: `${5 * k}px ${8 * k}px`,
+                              fontSize: `${9.5 * k}px`,
+                              lineHeight: 1.4,
+                              color: titleColor,
+                              fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                              whiteSpace: 'pre-wrap',
+                            }}
+                          >
+                            {step.tip}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Schwebende Werkzeugleiste & Proportional-Griff bei Auswahl */}
+              {isSelected && (
+                <>
+                  <div
+                    className="absolute left-0 -top-11 flex items-center gap-1.5 rounded-xl bg-[#1D1D1F] text-white px-2.5 py-1.5 text-xs shadow-xl whitespace-nowrap z-50 cursor-default"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onEditWorkflowSteps?.(wf)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold transition cursor-pointer"
+                      title="Schritte, Titel & Tipps bearbeiten (oder Doppelklick)"
+                    >
+                      <Edit3 size={11} />
+                      <span>Bearbeiten</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateAnnotation({
+                          ...wf,
+                          steps: [
+                            ...wf.steps,
+                            {
+                              id: `step_${Date.now()}`,
+                              title: `Schritt ${wf.steps.length + 1}`,
+                              description: 'Beschreibung für den neuen Schritt eingeben…',
+                            },
+                          ],
+                        })
+                      }
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/15 hover:bg-white/25 text-white text-[11px] font-semibold transition cursor-pointer"
+                      title="Direkt einen weiteren Schritt anhängen"
+                    >
+                      <Plus size={11} />
+                      <span>Schritt</span>
+                    </button>
+
+                    <div className="w-[1px] h-3.5 bg-white/20" />
+
+                    <select
+                      aria-label="Stil"
+                      value={wf.style}
+                      onChange={(e) =>
+                        onUpdateAnnotation({ ...wf, style: e.target.value as WorkflowStepsStyle })
+                      }
+                      className="rounded bg-white/15 text-white px-1.5 py-0.5 text-[11px] font-semibold focus:outline-none cursor-pointer"
+                    >
+                      <option value="timeline" className="text-black">Timeline</option>
+                      <option value="cards" className="text-black">Karten</option>
+                      <option value="compact" className="text-black">Kompakt</option>
+                    </select>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateAnnotation({ ...wf, theme: wf.theme === 'dark' ? 'light' : 'dark' })
+                      }
+                      className="p-1 rounded-lg hover:bg-white/20 text-gray-200 hover:text-white cursor-pointer"
+                      title="Hell / Dunkel umschalten"
+                    >
+                      {wf.theme === 'dark' ? <Moon size={12} className="text-amber-400" /> : <Sun size={12} className="text-sky-300" />}
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                      {['#0071E3', '#F59E0B', '#10B981', '#7C3AED', '#E11D48'].map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => onUpdateAnnotation({ ...wf, accentColor: c })}
+                          style={{ backgroundColor: c }}
+                          className={`w-3.5 h-3.5 rounded-full border border-white/60 cursor-pointer ${
+                            wf.accentColor === c ? 'scale-125 ring-2 ring-white' : ''
+                          }`}
+                        />
+                      ))}
+                    </div>
+
+                    <div className="w-[1px] h-3.5 bg-white/20" />
+
+                    {onDuplicateAnnotation && (
+                      <button
+                        type="button"
+                        onClick={() => onDuplicateAnnotation(wf)}
+                        className="p-1 hover:bg-white/20 rounded text-gray-300 hover:text-white cursor-pointer"
+                        title="Duplizieren"
+                      >
+                        <Copy size={12} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onDeleteAnnotation(wf.id)}
+                      className="p-1 hover:bg-red-500 rounded text-red-300 hover:text-white cursor-pointer"
+                      title="Anleitung löschen"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+
+                  {/* Proportionaler Skalierungs-Griff unten rechts */}
+                  <div
+                    title="Proportional vergrößern / verkleinern"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      setResizingWorkflow({
+                        id: wf.id,
+                        startX: e.clientX,
+                        initialW: wf.width,
+                        initialFontScale: wf.fontScale ?? 1,
+                      });
+                      try {
+                        (e.currentTarget as Element).setPointerCapture(e.pointerId);
+                      } catch {}
+                    }}
+                    className="absolute -bottom-2.5 -right-2.5 w-6 h-6 bg-[#0071E3] text-white rounded-full flex items-center justify-center cursor-nwse-resize shadow-lg hover:scale-125 transition ring-2 ring-white z-40"
+                  >
+                    <div className="w-2 h-2 bg-white rounded-full" />
+                  </div>
+                </>
+              )}
+            </div>
           );
         }
 

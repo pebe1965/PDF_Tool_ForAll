@@ -267,6 +267,37 @@ export interface TableAnnotation {
   groupId?: string;
 }
 
+export type WorkflowStepsStyle = 'timeline' | 'cards' | 'compact';
+
+export interface WorkflowStepItem {
+  id: string;
+  title: string;
+  description: string;
+  /** Optionaler Hinweis, Befehl oder Link */
+  tip?: string;
+  /** Optionales kleines Badge (z. B. „Empfohlen“, „ca. 2 Min.“) */
+  badge?: string;
+}
+
+export interface WorkflowStepsAnnotation {
+  id: string;
+  type: 'workflow-steps';
+  pageNumber: number; // 1-indexed
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  /** Breite 0..1 relativ zur Seitenbreite – proportional skalierbar */
+  width: number;
+  heading?: string;
+  subheading?: string;
+  steps: WorkflowStepItem[];
+  style: WorkflowStepsStyle;
+  accentColor: string;
+  theme: 'light' | 'dark';
+  /** Proportionaler Skalierungsfaktor (Standard 1.0) */
+  fontScale?: number;
+  groupId?: string;
+}
+
 export type Annotation =
   | FormTextAnnotation
   | StickyNoteAnnotation
@@ -278,7 +309,8 @@ export type Annotation =
   | RedactionAnnotation
   | ShapeAnnotation
   | TextArtAnnotation
-  | TableAnnotation;
+  | TableAnnotation
+  | WorkflowStepsAnnotation;
 
 export interface PageMetadata {
   pageNumber: number;
