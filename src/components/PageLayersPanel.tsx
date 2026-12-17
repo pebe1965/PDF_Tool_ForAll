@@ -22,6 +22,8 @@ import {
   Minus,
   StickyNote,
   ListOrdered,
+  PanelTop,
+  PanelBottom,
 } from 'lucide-react';
 import type { Annotation, TextArtAnnotation } from '../types/pdf';
 import { occasions, type Motif } from '../lib/pageDesign';
@@ -190,6 +192,21 @@ function describeAnnotation(ann: Annotation): {
         subtitle: ann.tool === 'highlighter' ? 'Marker-Strich' : 'Stift-Strich',
         swatch: ann.color,
         icon: <Pencil size={13} className="text-indigo-600" />,
+      };
+    case 'header-footer':
+      return {
+        title:
+          ann.slot === 'header'
+            ? `Kopfzeile${ann.templateName ? ` (${ann.templateName})` : ''}`
+            : `Fußzeile${ann.templateName ? ` (${ann.templateName})` : ''}`,
+        subtitle: ann.slot === 'header' ? 'Kopfzeile · Doppelklick' : 'Fußzeile · Doppelklick',
+        swatch: ann.config.accentColor,
+        icon:
+          ann.slot === 'header' ? (
+            <PanelTop size={13} className="text-sky-600" />
+          ) : (
+            <PanelBottom size={13} className="text-sky-600" />
+          ),
       };
   }
 }

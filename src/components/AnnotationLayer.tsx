@@ -69,8 +69,13 @@ import {
   TableAnnotation,
   WorkflowStepsAnnotation,
   WorkflowStepsStyle,
+  HeaderFooterAnnotation,
   Annotation,
 } from '../types/pdf';
+import {
+  formatHeaderFooterPageNum,
+  resolveHeaderFooterPlaceholders,
+} from '../lib/headerFooterStorage';
 import { classifyLine } from '../lib/a4Pagination';
 import { formatMarkdownToCleanText } from '../lib/geminiService';
 import { buildTextArtSvgMarkup, getFontFamilyCss } from '../lib/textArtHelper';
@@ -136,6 +141,8 @@ interface AnnotationLayerProps {
   onReorderAnnotation?: (id: string, action: 'bringToFront' | 'sendToBack') => void;
   onEditTextArt?: (art: TextArtAnnotation) => void;
   onEditWorkflowSteps?: (wf: WorkflowStepsAnnotation) => void;
+  onEditHeaderFooter?: (hf: HeaderFooterAnnotation) => void;
+  onRemoveAllHeaderFooters?: () => void;
   /** Batch-Update für gemeinsames Verschieben, Gruppieren, Duplizieren & Löschen (1 Undo-Schritt) */
   onBatchUpdateAnnotations?: (updater: (prev: Annotation[]) => Annotation[]) => void;
   /** Erlaubt das Aufziehen eines Auswahlrahmens mit der Maus (im Auswählen-Modus) */
@@ -1519,6 +1526,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
   onReorderAnnotation,
   onEditTextArt,
   onEditWorkflowSteps,
+  onEditHeaderFooter,
+  onRemoveAllHeaderFooters,
   onBatchUpdateAnnotations,
   allowMarquee = false,
   selectedAnnotationId,
@@ -2507,6 +2516,328 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
               onStartRightResize={(e) => handlePointerDownImageResize(e, ann as ImageAnnotation, 'right')}
               onStartBottomResize={(e) => handlePointerDownImageResize(e, ann as ImageAnnotation, 'bottom')}
             />
+          );
+        }
+
+        if (ann.type === 'header-footer') {
+          const hf = ann as HeaderFooterAnnotation;
+          const cfg = hf.config;
+          const leftPx = hf.x * pageWidth;
+          const topPx = hf.y * pageHeight;
+          const widthPx = Math.max(120, hf.width * pageWidth);
+          const heightPx = Math.max(24, hf.height * pageHeight);
+          const isBannerHeader = hf.slot === 'header' && cfg.style === 'banner';
+          const isDark = cfg.theme === 'dark';
+          const isEditorial = cfg.style === 'editorial';
+          const accent = cfg.accentColor || '#0071E3';
+          const pxScale = Math.max(0.65, widthPx / 500);
+          const fontPx = Math.max(8, (cfg.fontSize || 9) * pxScale * 1.12);
+          const r = (t?: string) =>
+            resolveHeaderFooterPlaceholders(t, hf.pageNumber, hf.totalPages, hf.documentTitle);
+          const pageNumStr = formatHeaderFooterPageNum(
+            cfg.pageNumFormat,
+            hf.pageNumber,
+            hf.totalPages
+          );
+          const dividerBorder =
+            cfg.dividerStyle === 'none'
+              ? 'none'
+              : cfg.dividerStyle === 'accent'
+                ? `${Math.max(1.5, 1.8 * pxScale)}px solid ${accent}`
+                : cfg.dividerStyle === 'double'
+                  ? `${Math.max(2.5, 3 * pxScale)}px double ${accent}`
+                  : `1px solid ${isDark ? 'rgba(148,163,184,0.34)' : 'rgba(15,23,42,0.16)'}`;
+
+          return (
+            <div
+              key={hf.id}
+              data-ann-id={hf.id}
+              onPointerDown={(e) => {
+                e.stopPropagation();
+                onSelectAnnotation(hf.id);
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                onEditHeaderFooter?.(hf);
+              }}
+              style={{
+                position: 'absolute',
+                left: leftPx,
+                top: topPx,
+                width: widthPx,
+                height: heightPx,
+                zIndex: isSelected ? 35 : 8,
+                backgroundColor: isBannerHeader ? accent : 'transparent',
+                paddingLeft: isBannerHeader ? Math.round(widthPx * 0.05) : 0,
+                paddingRight: isBannerHeader ? Math.round(widthPx * 0.05) : 0,
+                borderBottom: hf.slot === 'header' && !isBannerHeader ? dividerBorder : 'none',
+                borderTop: hf.slot === 'footer' ? dividerBorder : 'none',
+              }}
+              className={`pointer-events-auto select-none flex items-center cursor-pointer transition-shadow ${
+                isSelected
+                  ? 'ring-2 ring-sky-500 ring-offset-1 rounded-sm'
+                  : 'hover:ring-1 hover:ring-sky-400/60 rounded-sm'
+              }`}
+              title="Doppelklick zum Bearbeiten im Kopf- & Fußzeilen-Studio"
+            >
+              {hf.slot === 'header' ? (
+                <div className="w-full flex items-center justify-between gap-2">
+                  {/* Left */}
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    {cfg.logoDataUrl && cfg.logoPosition === 'left' && (
+                      <img
+                        src={cfg.logoDataUrl}
+                        alt="Logo"
+                        style={{
+                          height: Math.min(heightPx - 6, Math.max(12, cfg.logoHeightPx * pxScale * 0.85)),
+                          borderRadius: cfg.logoRounded ? Math.round(4 * pxScale) : 0,
+                        }}
+                        className="w-auto object-contain shrink-0 pointer-events-none"
+                      />
+                    )}
+                    <div className="min-w-0 leading-tight">
+                      {r(cfg.headerLeft) && (
+                        <div
+                          className={`truncate ${
+                            isEditorial ? 'uppercase tracking-wider font-bold' : 'font-bold'
+                          }`}
+                          style={{
+                            fontSize: fontPx + 0.5,
+                            color: isBannerHeader
+                              ? '#FFFFFF'
+                              : isEditorial
+                                ? accent
+                                : isDark
+                                  ? '#F8FAFC'
+                                  : '#0F172A',
+                          }}
+                        >
+                          {r(cfg.headerLeft)}
+                        </div>
+                      )}
+                      {r(cfg.headerSubtitle) && (
+                        <div
+                          className="truncate"
+                          style={{
+                            fontSize: Math.max(7, fontPx - 1.5),
+                            color: isBannerHeader
+                              ? 'rgba(255,255,255,0.82)'
+                              : isDark
+                                ? '#94A3B8'
+                                : '#64748B',
+                          }}
+                        >
+                          {r(cfg.headerSubtitle)}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Center */}
+                  <div className="flex items-center justify-center shrink-0 max-w-[34%]">
+                    {cfg.logoDataUrl && cfg.logoPosition === 'center' ? (
+                      <img
+                        src={cfg.logoDataUrl}
+                        alt="Logo"
+                        style={{
+                          height: Math.min(heightPx - 6, Math.max(12, cfg.logoHeightPx * pxScale * 0.85)),
+                          borderRadius: cfg.logoRounded ? Math.round(4 * pxScale) : 0,
+                        }}
+                        className="w-auto object-contain pointer-events-none"
+                      />
+                    ) : (
+                      r(cfg.headerCenter) && (
+                        <span
+                          className={`truncate ${isEditorial ? 'uppercase tracking-wider' : ''}`}
+                          style={{
+                            fontSize: fontPx,
+                            color: isBannerHeader
+                              ? 'rgba(255,255,255,0.85)'
+                              : isDark
+                                ? '#94A3B8'
+                                : '#64748B',
+                          }}
+                        >
+                          {r(cfg.headerCenter)}
+                        </span>
+                      )
+                    )}
+                  </div>
+
+                  {/* Right */}
+                  <div className="flex items-center justify-end gap-2 min-w-0 flex-1">
+                    {r(cfg.headerRight) && (
+                      <span
+                        className={`truncate ${isEditorial ? 'uppercase tracking-wider' : ''}`}
+                        style={{
+                          fontSize: fontPx,
+                          color: isBannerHeader
+                            ? 'rgba(255,255,255,0.88)'
+                            : isDark
+                              ? '#94A3B8'
+                              : '#64748B',
+                        }}
+                      >
+                        {r(cfg.headerRight)}
+                      </span>
+                    )}
+                    {cfg.logoDataUrl && cfg.logoPosition === 'right' && (
+                      <img
+                        src={cfg.logoDataUrl}
+                        alt="Logo"
+                        style={{
+                          height: Math.min(heightPx - 6, Math.max(12, cfg.logoHeightPx * pxScale * 0.85)),
+                          borderRadius: cfg.logoRounded ? Math.round(4 * pxScale) : 0,
+                        }}
+                        className="w-auto object-contain shrink-0 pointer-events-none"
+                      />
+                    )}
+                  </div>
+                </div>
+              ) : (
+                <div className="w-full flex items-center justify-between gap-2">
+                  {/* Footer Left */}
+                  <div className="flex items-center gap-1.5 min-w-0 flex-1">
+                    {cfg.showFooterLogo && cfg.logoDataUrl && (
+                      <img
+                        src={cfg.logoDataUrl}
+                        alt="Logo"
+                        style={{
+                          height: Math.min(heightPx - 8, Math.max(10, 14 * pxScale)),
+                          borderRadius: cfg.logoRounded ? 3 : 0,
+                        }}
+                        className="w-auto object-contain shrink-0 pointer-events-none"
+                      />
+                    )}
+                    {cfg.pageNumPosition === 'left' && pageNumStr && (
+                      <span
+                        className="font-bold shrink-0"
+                        style={{
+                          fontSize: fontPx,
+                          color:
+                            isEditorial || cfg.style === 'business'
+                              ? accent
+                              : isDark
+                                ? '#F8FAFC'
+                                : '#0F172A',
+                        }}
+                      >
+                        {pageNumStr}
+                      </span>
+                    )}
+                    {r(cfg.footerLeft) && (
+                      <span
+                        className="truncate"
+                        style={{
+                          fontSize: Math.max(7.5, fontPx - 0.5),
+                          color: isDark ? '#94A3B8' : '#64748B',
+                        }}
+                      >
+                        {r(cfg.footerLeft)}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Footer Center */}
+                  <div className="flex items-center justify-center gap-1.5 shrink-0 max-w-[36%]">
+                    {r(cfg.footerCenter) && (
+                      <span
+                        className="truncate"
+                        style={{
+                          fontSize: Math.max(7.5, fontPx - 0.5),
+                          color: isDark ? '#94A3B8' : '#64748B',
+                        }}
+                      >
+                        {r(cfg.footerCenter)}
+                      </span>
+                    )}
+                    {cfg.pageNumPosition === 'center' && pageNumStr && (
+                      <span
+                        className="font-bold shrink-0"
+                        style={{
+                          fontSize: fontPx,
+                          color:
+                            isEditorial || cfg.style === 'business'
+                              ? accent
+                              : isDark
+                                ? '#F8FAFC'
+                                : '#0F172A',
+                        }}
+                      >
+                        {r(cfg.footerCenter) ? `· ${pageNumStr}` : pageNumStr}
+                      </span>
+                    )}
+                  </div>
+
+                  {/* Footer Right */}
+                  <div className="flex items-center justify-end gap-2 min-w-0 flex-1">
+                    {r(cfg.footerRight) && (
+                      <span
+                        className="truncate"
+                        style={{
+                          fontSize: Math.max(7.5, fontPx - 0.5),
+                          color: isDark ? '#94A3B8' : '#64748B',
+                        }}
+                      >
+                        {r(cfg.footerRight)}
+                      </span>
+                    )}
+                    {cfg.pageNumPosition === 'right' && pageNumStr && (
+                      <span
+                        className="font-bold shrink-0"
+                        style={{
+                          fontSize: fontPx,
+                          color:
+                            isEditorial || cfg.style === 'business'
+                              ? accent
+                              : isDark
+                                ? '#F8FAFC'
+                                : '#0F172A',
+                        }}
+                      >
+                        {pageNumStr}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {/* Floating Quick Toolbar when selected */}
+              {isSelected && (
+                <div
+                  onPointerDown={(e) => e.stopPropagation()}
+                  className={`absolute left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-xl bg-slate-900/95 text-white text-[11px] font-semibold shadow-xl border border-slate-700 whitespace-nowrap z-50 ${
+                    hf.slot === 'header' ? 'top-full mt-1.5' : 'bottom-full mb-1.5'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onEditHeaderFooter?.(hf)}
+                    className="px-2 py-0.5 rounded-lg bg-sky-600 hover:bg-sky-500 text-white transition cursor-pointer"
+                  >
+                    Studio bearbeiten
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDeleteAnnotation(hf.id)}
+                    className="px-2 py-0.5 rounded-lg hover:bg-slate-700 text-slate-200 transition cursor-pointer"
+                    title="Nur auf dieser Seite löschen"
+                  >
+                    Diese Seite löschen
+                  </button>
+                  {onRemoveAllHeaderFooters && (
+                    <button
+                      type="button"
+                      onClick={() => onRemoveAllHeaderFooters()}
+                      className="px-2 py-0.5 rounded-lg hover:bg-red-600 text-red-200 hover:text-white transition cursor-pointer"
+                      title="Auf allen Seiten entfernen"
+                    >
+                      Alle entfernen
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           );
         }
 

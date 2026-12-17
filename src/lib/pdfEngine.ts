@@ -36,6 +36,7 @@ import { classifyLine } from './a4Pagination';
 import { pdfjsLib } from './pdfWorker';
 import { getFontFamilyCss, renderTextArtToPngBytes } from './textArtHelper';
 import { renderWorkflowStepsToPngBytes } from './workflowRenderer';
+import { renderHeaderFooterToPngBytes } from './headerFooterRenderer';
 import {
   hexToRgbaCss,
   createAngleLinearGradient,
@@ -1177,6 +1178,24 @@ export async function applyAnnotationsToPdf(
         });
       } catch (err) {
         console.error('Fehler beim Zeichnen der Schritt-für-Schritt-Anleitung:', err);
+        throw err;
+      }
+    } else if (ann.type === 'header-footer') {
+      try {
+        const hfW = Math.max(120, ann.width * pageWidth);
+        const hfH = Math.max(24, ann.height * pageHeight);
+        const { bytes, drawWidthPt, drawHeightPt } = await renderHeaderFooterToPngBytes(ann, hfW, hfH);
+        const hfImg = await pdfDoc.embedPng(bytes);
+        const hfX = ann.x * pageWidth;
+        const hfY = pageHeight - ann.y * pageHeight - drawHeightPt;
+        page.drawImage(hfImg, {
+          x: Math.max(0, hfX),
+          y: hfY,
+          width: drawWidthPt,
+          height: drawHeightPt,
+        });
+      } catch (err) {
+        console.error('Fehler beim Zeichnen der Kopf-/Fußzeile:', err);
         throw err;
       }
     } else if (ann.type === 'table') {

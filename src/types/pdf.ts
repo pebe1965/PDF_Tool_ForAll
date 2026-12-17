@@ -298,6 +298,59 @@ export interface WorkflowStepsAnnotation {
   groupId?: string;
 }
 
+export type HeaderFooterStyle = 'business' | 'editorial' | 'minimal' | 'banner';
+export type HeaderFooterDivider = 'none' | 'thin' | 'accent' | 'double';
+export type HeaderFooterLogoPosition = 'none' | 'left' | 'center' | 'right';
+export type HeaderFooterPageRange = 'all' | 'skip-first' | 'current' | 'custom';
+export type HeaderFooterPageNumFormat = 'none' | 'page_x_of_y' | 'x_slash_y' | 'two_digit' | 'only_x';
+
+export interface HeaderFooterConfig {
+  enableHeader: boolean;
+  enableFooter: boolean;
+  // Kopfzeile
+  headerLeft: string;
+  headerSubtitle?: string;
+  headerCenter: string;
+  headerRight: string;
+  logoDataUrl?: string;
+  logoPosition: HeaderFooterLogoPosition;
+  logoHeightPx: number; // 16..48
+  logoRounded?: boolean;
+  // Fußzeile
+  footerLeft: string;
+  footerCenter: string;
+  footerRight: string;
+  showFooterLogo?: boolean;
+  pageNumFormat: HeaderFooterPageNumFormat;
+  pageNumPosition: 'left' | 'center' | 'right';
+  // Design
+  style: HeaderFooterStyle;
+  theme: 'light' | 'dark';
+  accentColor: string;
+  dividerStyle: HeaderFooterDivider;
+  fontSize: number; // 7..13 pt
+  // Seitenregel
+  pageRange: HeaderFooterPageRange;
+  customPageRange?: string; // z.B. "2-6"
+}
+
+export interface HeaderFooterAnnotation {
+  id: string;
+  type: 'header-footer';
+  pageNumber: number; // 1-indexed
+  slot: 'header' | 'footer';
+  templateId?: string;
+  templateName?: string;
+  config: HeaderFooterConfig;
+  totalPages: number;
+  documentTitle?: string;
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  width: number; // normalized 0..1
+  height: number; // normalized 0..1
+  groupId?: string;
+}
+
 export type Annotation =
   | FormTextAnnotation
   | StickyNoteAnnotation
@@ -310,7 +363,8 @@ export type Annotation =
   | ShapeAnnotation
   | TextArtAnnotation
   | TableAnnotation
-  | WorkflowStepsAnnotation;
+  | WorkflowStepsAnnotation
+  | HeaderFooterAnnotation;
 
 export interface PageMetadata {
   pageNumber: number;

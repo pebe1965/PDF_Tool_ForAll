@@ -119,6 +119,12 @@ import {
 } from '../lib/aiTemplateGenerator';
 import { TextArtModal } from './TextArtModal';
 import { WorkflowStepsModal } from './WorkflowStepsModal';
+import { HeaderFooterModal } from './HeaderFooterModal';
+import {
+  HeaderFooterTemplate,
+  loadAllHeaderFooterTemplates,
+  resolveTargetPages,
+} from '../lib/headerFooterStorage';
 import { SaveDocumentModal } from './SaveDocumentModal';
 import { WorkspaceQuickFiles } from './WorkspaceQuickFiles';
 import { saveBlobToWorkspaceFolder } from '../lib/workspaceFolders';
@@ -141,6 +147,8 @@ import {
   TextArtAnnotation,
   TableAnnotation,
   WorkflowStepsAnnotation,
+  HeaderFooterAnnotation,
+  HeaderFooterConfig,
   PdfFormFieldItem,
 } from '../types/pdf';
 import {
@@ -249,6 +257,11 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
   const [isRedactSearchOpen, setIsRedactSearchOpen] = useState(false);
   const [editingTextArt, setEditingTextArt] = useState<TextArtAnnotation | null>(null);
   const [editingWorkflow, setEditingWorkflow] = useState<WorkflowStepsAnnotation | null>(null);
+  const [isHeaderFooterModalOpen, setIsHeaderFooterModalOpen] = useState(false);
+  const [editingHeaderFooter, setEditingHeaderFooter] = useState<HeaderFooterAnnotation | null>(null);
+  const [savedHfTemplates, setSavedHfTemplates] = useState<HeaderFooterTemplate[]>(() =>
+    loadAllHeaderFooterTemplates()
+  );
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [isDocSwitcherOpen, setIsDocSwitcherOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1481,6 +1494,77 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     pushAnnotationsChange((prev) => [...prev, newTextAnn]);
     setSelectedAnnId(newTextAnn.id);
     setActiveTool('select');
+  };
+
+  const handleApplyHeaderFooter = (
+    config: HeaderFooterConfig,
+    templateMeta?: { id?: string; name?: string }
+  ) => {
+    const pages = resolveTargetPages(
+      config.pageRange,
+      currentPage,
+      numPages,
+      config.customPageRange
+    );
+    const stamp = Date.now();
+    const isBanner = config.style === 'banner';
+    const headerHeightNorm = isBanner ? 0.068 : Math.max(0.048, Math.min(0.085, (config.logoHeightPx + 18) / 842));
+    const footerHeightNorm = 0.042;
+
+    pushAnnotationsChange((prev) => {
+      // Bestehende Kopf-/Fußzeilen auf den Zielseiten (oder bei globaler Regel überall) sauber ersetzen
+      const targetSet = new Set(pages);
+      const kept = prev.filter((a) => {
+        if (a.type !== 'header-footer') return true;
+        if (config.pageRange === 'all' || config.pageRange === 'skip-first') return false;
+        return !targetSet.has(a.pageNumber);
+      });
+
+      const added: HeaderFooterAnnotation[] = [];
+      for (const p of pages) {
+        if (config.enableHeader) {
+          added.push({
+            id: `hf_head_${stamp}_${p}`,
+            type: 'header-footer',
+            pageNumber: p,
+            slot: 'header',
+            templateId: templateMeta?.id,
+            templateName: templateMeta?.name,
+            config: { ...config },
+            totalPages: numPages,
+            documentTitle,
+            x: isBanner ? 0 : 0.065,
+            y: isBanner ? 0 : 0.028,
+            width: isBanner ? 1 : 0.87,
+            height: headerHeightNorm,
+          });
+        }
+        if (config.enableFooter) {
+          added.push({
+            id: `hf_foot_${stamp}_${p}`,
+            type: 'header-footer',
+            pageNumber: p,
+            slot: 'footer',
+            templateId: templateMeta?.id,
+            templateName: templateMeta?.name,
+            config: { ...config },
+            totalPages: numPages,
+            documentTitle,
+            x: 0.065,
+            y: 1 - 0.025 - footerHeightNorm,
+            width: 0.87,
+            height: footerHeightNorm,
+          });
+        }
+      }
+      return [...kept, ...added];
+    });
+    setActiveTool('select');
+  };
+
+  const handleRemoveAllHeaderFooters = () => {
+    pushAnnotationsChange((prev) => prev.filter((a) => a.type !== 'header-footer'));
+    setSelectedAnnId(null);
   };
 
   // 1-Klick Schritt-für-Schritt-Anleitung (mitwachsend, proportional skalierbar, Schnell-Eingabe-Modal)
@@ -3279,30 +3363,57 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
 
           <div className="pt-2 border-t border-slate-100 space-y-1.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
-              Kopf- &amp; Fußzeilen
+              Kopf- &amp; Fußzeilen (Vorlagen)
             </div>
             <button
               type="button"
-              onClick={() => handleInsertLayoutBlock('header-footer')}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-indigo-50 text-slate-800 border border-slate-200 hover:border-indigo-300 transition cursor-pointer text-left"
-              title="Fügt frei bearbeitbare Kopf- und Fußzeilen mit Trennlinie & Seitenzahl direkt auf dieser Seite ein"
+              onClick={() => {
+                const existingOnPage = annotations.find(
+                  (a) => a.type === 'header-footer' && a.pageNumber === currentPage
+                ) as HeaderFooterAnnotation | undefined;
+                setEditingHeaderFooter(existingOnPage || null);
+                setIsHeaderFooterModalOpen(true);
+              }}
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-gradient-to-r from-indigo-50 to-sky-50 hover:from-indigo-100 hover:to-sky-100 text-indigo-900 border border-indigo-200 hover:border-indigo-300 transition cursor-pointer text-left"
+              title="Kopf- & Fußzeilen mit Logo frei gestalten, als Vorlage speichern & auf beliebige Seiten anwenden"
             >
               <PanelTop size={14} className="text-indigo-600 shrink-0" />
               <div className="min-w-0">
-                <div className="truncate">Kopf- &amp; Fußzeile (diese Seite)</div>
-                <div className="text-[10px] font-normal text-slate-400 truncate">Frei gestaltbar im Editorial-Stil</div>
+                <div className="truncate">Kopf- &amp; Fußzeilen-Studio…</div>
+                <div className="text-[10px] font-normal text-indigo-700/80 truncate">Logo, Vorlagen &amp; Seitenregel</div>
               </div>
             </button>
+            {savedHfTemplates.length > 0 && (
+              <div className="flex flex-wrap gap-1 px-0.5 pt-0.5">
+                {savedHfTemplates.slice(0, 4).map((tpl) => (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() =>
+                      handleApplyHeaderFooter(tpl.config, { id: tpl.id, name: tpl.name })
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-white hover:bg-indigo-50 text-slate-700 hover:text-indigo-800 border border-slate-200 hover:border-indigo-300 transition cursor-pointer max-w-full"
+                    title={`Vorlage „${tpl.name}“ mit 1 Klick anwenden`}
+                  >
+                    <span
+                      className="w-2 h-2 rounded-full shrink-0"
+                      style={{ backgroundColor: tpl.config.accentColor }}
+                    />
+                    <span className="truncate max-w-[105px]">{tpl.name}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setIsDecorationsModalOpen(true)}
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-indigo-50/70 hover:bg-indigo-100/80 text-indigo-900 border border-indigo-200/80 transition cursor-pointer text-left"
-              title="Kopf-/Fußzeilen, Seitenzahlen & Wasserzeichen automatisch auf allen Seiten gleichzeitig einfügen"
+              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-50 text-slate-700 border border-slate-200 transition cursor-pointer text-left"
+              title="Wasserzeichen & Bates-Nummerierung dauerhaft ins PDF einbrennen"
             >
-              <Hash size={14} className="text-indigo-600 shrink-0" />
+              <Hash size={14} className="text-slate-500 shrink-0" />
               <div className="min-w-0">
-                <div className="truncate">Auf alle Seiten anwenden…</div>
-                <div className="text-[10px] font-normal text-indigo-700/80 truncate">Automatische Seitenzahlen &amp; Kopf-/Fußzeile</div>
+                <div className="truncate">Wasserzeichen &amp; Bates…</div>
+                <div className="text-[10px] font-normal text-slate-400 truncate">Stempel-Texte &amp; Aktennummern</div>
               </div>
             </button>
           </div>
@@ -4649,6 +4760,11 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                       onReorderAnnotation={handleReorderAnnotation}
                       onEditTextArt={handleEditTextArt}
                       onEditWorkflowSteps={(wf) => setEditingWorkflow(wf)}
+                      onEditHeaderFooter={(hf) => {
+                        setEditingHeaderFooter(hf);
+                        setIsHeaderFooterModalOpen(true);
+                      }}
+                      onRemoveAllHeaderFooters={handleRemoveAllHeaderFooters}
                       onBatchUpdateAnnotations={pushAnnotationsChange}
                       allowMarquee={!isDrawingOverlayActive && activeTool === 'select'}
                       selectedAnnotationId={isDrawingOverlayActive ? null : selectedAnnId}
@@ -5190,6 +5306,31 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
           handleUpdateAnnotation(updated);
           setEditingWorkflow(null);
         }}
+      />
+
+      {/* Kopf- & Fußzeilen-Studio (Vorlagen & Logo) */}
+      <HeaderFooterModal
+        isOpen={isHeaderFooterModalOpen}
+        onClose={() => {
+          setIsHeaderFooterModalOpen(false);
+          setEditingHeaderFooter(null);
+        }}
+        initialConfig={editingHeaderFooter?.config || null}
+        initialTemplateId={editingHeaderFooter?.templateId}
+        initialTemplateName={editingHeaderFooter?.templateName}
+        currentPage={currentPage}
+        numPages={numPages}
+        documentTitle={documentTitle}
+        pageIsDark={(() => {
+          const clean = asDesign(pageBackgrounds[currentPage] || '#FFFFFF').start.replace('#', '');
+          if (clean.length !== 6) return false;
+          const num = parseInt(clean, 16);
+          return (((num >> 16) & 255) * 299 + ((num >> 8) & 255) * 587 + (num & 255) * 114) / 1000 < 128;
+        })()}
+        hasExistingHeaderFooter={annotations.some((a) => a.type === 'header-footer')}
+        onApply={handleApplyHeaderFooter}
+        onRemoveAll={handleRemoveAllHeaderFooters}
+        onTemplatesChanged={() => setSavedHfTemplates(loadAllHeaderFooterTemplates())}
       />
 
       {/* Save & Rename Document Modal (PDF Export, Editable .pdftool Project, or Internal Draft) */}
