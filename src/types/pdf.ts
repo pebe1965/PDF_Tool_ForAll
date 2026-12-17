@@ -67,6 +67,8 @@ export interface HighlightAnnotation {
   width: number; // normalized 0..1
   height: number; // normalized 0..1
   color: string; // e.g. '#FACC15', '#4ADE80', '#F472B6', '#60A5FA'
+  /** Stil: Textmarker (Standard), Unterstreichen oder Durchstreichen */
+  style?: 'highlight' | 'underline' | 'strikeout';
 }
 
 export interface RedactionAnnotation {
@@ -200,12 +202,32 @@ export interface TextArtAnnotation {
   stretchToFit?: boolean; // true = fill full box (width & height), false = preserve aspect ratio
 }
 
-export interface FormTextAnnotation extends Omit<HighlightAnnotation, 'type' | 'color'> {
+export type FormFieldKind = 'text' | 'checkbox' | 'dropdown' | 'date';
+
+export interface FormTextAnnotation extends Omit<HighlightAnnotation, 'type' | 'color' | 'style'> {
   type: 'form-text';
   name: string;
   multiline: boolean;
   /** true (Standard) = Rahmen im PDF anzeigen; false = rahmenlos (ideal für Briefköpfe) */
   showBorder?: boolean;
+  /** Feldtyp: Text (Standard), Checkbox, Dropdown oder Datumsfeld */
+  fieldKind?: FormFieldKind;
+  /** Auswahloptionen für Dropdown-Felder */
+  options?: string[];
+  /** Standard-Häkchen für Checkbox */
+  defaultChecked?: boolean;
+}
+
+export interface StickyNoteAnnotation {
+  id: string;
+  type: 'note';
+  pageNumber: number; // 1-indexed
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+  text: string;
+  author?: string;
+  color?: string; // e.g. '#FEF08A', '#BBF7D0', '#FBCFE8', '#BFDBFE'
+  resolved?: boolean;
 }
 
 export interface TableAnnotation {
@@ -236,6 +258,7 @@ export interface TableAnnotation {
 
 export type Annotation =
   | FormTextAnnotation
+  | StickyNoteAnnotation
   | TextAnnotation
   | SignatureAnnotation
   | FreehandDrawingAnnotation

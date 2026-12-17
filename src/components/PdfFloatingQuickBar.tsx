@@ -12,6 +12,7 @@ export type QuickBarActiveTool =
   | 'select'
   | 'add-text'
   | 'add-highlight'
+  | 'add-note'
   | 'add-redaction'
   | 'add-form'
   | 'draw-freehand';

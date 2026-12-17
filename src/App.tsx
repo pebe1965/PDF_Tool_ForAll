@@ -4,6 +4,8 @@ import { PdfEditorView } from './components/PdfEditorView';
 import { PdfMergeView } from './components/PdfMergeView';
 import { PdfToolsView, ToolSection } from './components/PdfToolsView';
 import { PdfPackageAView, PackageASection } from './components/PdfPackageAView';
+import { PdfPackageBView, PackageBSection } from './components/PdfPackageBView';
+import { PdfPackageCView, PackageCSection } from './components/PdfPackageCView';
 import { SettingsModal } from './components/SettingsModal';
 import { PdfWorkspaceMode } from './lib/pdfToolRegistry';
 
@@ -83,6 +85,27 @@ export function App() {
           incomingFiles={pendingMergeFiles}
           onConsumeIncomingFiles={() => setPendingMergeFiles(null)}
           embedded
+        />
+      );
+    }
+    if (pdfWorkspaceMode === 'bookmarks_links' || pdfWorkspaceMode === 'batch') {
+      return (
+        <PdfPackageCView
+          section={pdfWorkspaceMode as PackageCSection}
+          sharedPdfBytes={sharedPdfBytes}
+          sharedFileName={sharedFileName}
+          onSyncToEditor={handleSyncToEditor}
+        />
+      );
+    }
+    if (pdfWorkspaceMode === 'ocr' || pdfWorkspaceMode === 'export_office') {
+      return (
+        <PdfPackageBView
+          section={pdfWorkspaceMode as PackageBSection}
+          sharedPdfBytes={sharedPdfBytes}
+          sharedFileName={sharedFileName}
+          onSyncToEditor={handleSyncToEditor}
+          onSwitchToOcr={() => openPdfInMode('ocr')}
         />
       );
     }

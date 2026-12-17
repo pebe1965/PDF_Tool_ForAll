@@ -18,7 +18,11 @@ export type PdfWorkspaceMode =
   | 'merge'
   | 'split'
   | 'page_layout'
+  | 'bookmarks_links'
   | 'compress'
+  | 'ocr'
+  | 'export_office'
+  | 'batch'
   | 'protect'
   | 'sanitize'
   | 'einvoice'
@@ -30,6 +34,7 @@ export type EditorSubPanelId = 'text' | 'shapes' | 'media' | 'protect';
 export type PdfToolId =
   | 'text'
   | 'shapes'
+  | 'sticky-note'
   | 'sketch'
   | 'sign'
   | 'stamp'
@@ -39,12 +44,16 @@ export type PdfToolId =
   | 'merge'
   | 'split'
   | 'page_layout'
+  | 'bookmarks_links'
   | 'decorations'
   | 'redact'
   | 'redact-search'
   | 'protect'
   | 'sanitize'
   | 'compress'
+  | 'ocr'
+  | 'export_office'
+  | 'batch'
   | 'images_meta'
   | 'design'
   | 'einvoice'
@@ -131,10 +140,17 @@ export const PDF_TOOLS: PdfToolDefinition[] = [
   {
     id: 'shapes',
     label: 'Formen, Marker & Tabellen',
-    shortDesc: 'Pfeile, Häkchen, Formen, Textmarker & Planer-Tabellen',
-    keywords: ['form', 'pfeil', 'linie', 'häkchen', 'kreuz', 'textmarker', 'highlight', 'tabelle', 'kreis', 'rechteck'],
+    shortDesc: 'Pfeile, Formen, Textmarker, Unter-/Durchstreichen & Tabellen',
+    keywords: ['form', 'pfeil', 'linie', 'häkchen', 'kreuz', 'textmarker', 'highlight', 'unterstreichen', 'durchstreichen', 'tabelle'],
     category: 'edit',
     editorSubPanel: 'shapes',
+  },
+  {
+    id: 'sticky-note',
+    label: 'Haftnotiz / Kommentar',
+    shortDesc: 'Aufklappbare Kommentar-Notiz direkt auf der Seite anheften',
+    keywords: ['notiz', 'haftnotiz', 'kommentar', 'sticky', 'note', 'anmerkung', 'feedback'],
+    category: 'edit',
   },
   {
     id: 'sketch',
@@ -175,10 +191,11 @@ export const PDF_TOOLS: PdfToolDefinition[] = [
   },
   {
     id: 'form-add',
-    label: 'Formularfeld anlegen',
-    shortDesc: 'Eigenes ausfüllbares Textfeld auf der Seite platzieren',
-    keywords: ['formularfeld', 'erstellen', 'eingabefeld'],
+    label: 'Formularfelder anlegen',
+    shortDesc: 'Textfeld, Checkbox, Dropdown & Datumsfeld auf Seite platzieren',
+    keywords: ['formularfeld', 'erstellen', 'eingabefeld', 'checkbox', 'dropdown', 'datum'],
     category: 'sign',
+    editorSubPanel: 'protect',
   },
 
   // Seiten organisieren
@@ -207,6 +224,15 @@ export const PDF_TOOLS: PdfToolDefinition[] = [
     keywords: ['zuschneiden', 'crop', 'rand', 'a4', 'din a4', 'format', '2 auf 1', '4 auf 1', 'nup', 'handout'],
     category: 'organize',
     workspaceMode: 'page_layout',
+    worksWithoutDocument: true,
+  },
+  {
+    id: 'bookmarks_links',
+    label: 'Lesezeichen & Links',
+    shortDesc: 'Inhaltsverzeichnis (Bookmarks) & klickbare Web-/Seiten-Links',
+    keywords: ['lesezeichen', 'bookmark', 'inhaltsverzeichnis', 'outline', 'link', 'hyperlink', 'url'],
+    category: 'organize',
+    workspaceMode: 'bookmarks_links',
     worksWithoutDocument: true,
   },
   {
@@ -254,12 +280,39 @@ export const PDF_TOOLS: PdfToolDefinition[] = [
 
   // Optimieren & Exportieren
   {
+    id: 'ocr',
+    label: 'OCR – Scans durchsuchbar',
+    shortDesc: 'Lokale Texterkennung für gescannte PDFs (unsichtbare Textebene)',
+    keywords: ['ocr', 'scan', 'texterkennung', 'durchsuchbar', 'erkennen', 'bild', 'kopierbar'],
+    category: 'optimize',
+    workspaceMode: 'ocr',
+    worksWithoutDocument: true,
+  },
+  {
+    id: 'export_office',
+    label: 'PDF → Word (.docx) & Text',
+    shortDesc: 'Als bearbeitbares Word-Dokument (.docx), .txt oder Markdown speichern',
+    keywords: ['word', 'docx', 'office', 'export', 'umwandeln', 'konvertieren', 'text', 'txt', 'markdown'],
+    category: 'optimize',
+    workspaceMode: 'export_office',
+    worksWithoutDocument: true,
+  },
+  {
     id: 'compress',
     label: 'PDF komprimieren',
     shortDesc: 'Dateigröße in 3 Qualitätsstufen für E-Mail & Upload verkleinern',
     keywords: ['komprimieren', 'verkleinern', 'größe', 'mb', 'email', 'optimieren'],
     category: 'optimize',
     workspaceMode: 'compress',
+    worksWithoutDocument: true,
+  },
+  {
+    id: 'batch',
+    label: 'PDF-Stapel (Batch)',
+    shortDesc: 'Viele PDFs gleichzeitig komprimieren, A4, bereinigen oder schützen',
+    keywords: ['stapel', 'batch', 'mehrere', 'gleichzeitig', 'massenverarbeitung', 'alle'],
+    category: 'optimize',
+    workspaceMode: 'batch',
     worksWithoutDocument: true,
   },
   {

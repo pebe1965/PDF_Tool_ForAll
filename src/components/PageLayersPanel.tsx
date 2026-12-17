@@ -20,6 +20,7 @@ import {
   Layers,
   Table2,
   Minus,
+  StickyNote,
 } from 'lucide-react';
 import type { Annotation, TextArtAnnotation } from '../types/pdf';
 import { occasions, type Motif } from '../lib/pageDesign';
@@ -126,11 +127,29 @@ function describeAnnotation(ann: Annotation): {
         subtitle: ann.clipShape && ann.clipShape !== 'rounded' ? `Bild · ${ann.clipShape}` : 'Bild / Foto',
         icon: <ImageIcon size={13} className="text-emerald-600" />,
       };
-    case 'form-text':
+    case 'form-text': {
+      const kindLabel =
+        ann.fieldKind === 'checkbox'
+          ? 'Checkbox'
+          : ann.fieldKind === 'dropdown'
+          ? 'Dropdown'
+          : ann.fieldKind === 'date'
+          ? 'Datumsfeld'
+          : ann.multiline
+          ? 'Textfeld · mehrzeilig'
+          : 'Textfeld';
       return {
         title: ann.name || 'Formularfeld',
-        subtitle: ann.multiline ? 'Formular · mehrzeilig' : 'Formular · einzeilig',
+        subtitle: `Formular · ${kindLabel}`,
         icon: <TextCursorInput size={13} className="text-rose-600" />,
+      };
+    }
+    case 'note':
+      return {
+        title: ann.text?.trim() ? ann.text.trim().slice(0, 28) : 'Haftnotiz',
+        subtitle: ann.resolved ? 'Kommentar · Erledigt' : 'Kommentar-Notiz',
+        swatch: ann.color || '#FEF08A',
+        icon: <StickyNote size={13} className="text-amber-600" />,
       };
     case 'signature':
       return {
@@ -140,7 +159,12 @@ function describeAnnotation(ann: Annotation): {
       };
     case 'highlight':
       return {
-        title: 'Textmarker',
+        title:
+          ann.style === 'underline'
+            ? 'Unterstreichen'
+            : ann.style === 'strikeout'
+            ? 'Durchstreichen'
+            : 'Textmarker',
         subtitle: 'Markierung',
         swatch: ann.color,
         icon: <Highlighter size={13} className="text-amber-500" />,

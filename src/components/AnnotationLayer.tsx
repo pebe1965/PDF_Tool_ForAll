@@ -43,6 +43,11 @@ import {
   Grid3x3,
   Droplets,
   Palette,
+  StickyNote,
+  Underline,
+  Strikethrough,
+  Highlighter,
+  ChevronDown,
 } from 'lucide-react';
 import {
   TextAnnotation,
@@ -51,6 +56,8 @@ import {
   ImageAnnotation,
   HighlightAnnotation,
   FormTextAnnotation,
+  FormFieldKind,
+  StickyNoteAnnotation,
   RedactionAnnotation,
   ShapeAnnotation,
   FreehandDrawingAnnotation,
@@ -1562,7 +1569,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       | TextAnnotation
       | SignatureAnnotation
       | ImageAnnotation
-      | FormTextAnnotation | HighlightAnnotation
+      | FormTextAnnotation | StickyNoteAnnotation | HighlightAnnotation
       | RedactionAnnotation
       | ShapeAnnotation
       | TextArtAnnotation
@@ -1580,8 +1587,8 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       const rect = textSizes.get(obj.id);
       return [{ id: obj.id, x: rect ? (rect.left - origin.left) / pageWidth : obj.x,
         y: rect ? (rect.top - origin.top) / pageHeight : obj.y,
-        width: obj.type === 'text' ? (rect?.width ?? pageWidth * .3) / pageWidth : obj.width,
-        height: obj.type === 'text' ? (rect?.height ?? pageHeight * .04) / pageHeight : obj.height }];
+        width: obj.type === 'text' ? (rect?.width ?? pageWidth * .3) / pageWidth : obj.type === 'note' ? 0.04 : obj.width,
+        height: obj.type === 'text' ? (rect?.height ?? pageHeight * .04) / pageHeight : obj.type === 'note' ? 0.04 : obj.height }];
     });
     const box = boxes.find(item => item.id === ann.id)!;
     setDragStartPos({
@@ -1805,7 +1812,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
 
       const ann = annotations.find((a) => a.id === resizingBoxId) as
         | SignatureAnnotation
-        | FormTextAnnotation | HighlightAnnotation
+        | FormTextAnnotation | StickyNoteAnnotation | HighlightAnnotation
         | RedactionAnnotation
         | ShapeAnnotation
         | TextArtAnnotation
@@ -1821,6 +1828,7 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
       const maxW = isShape ? Math.max(minW, 1.0 - ann.x) : Math.max(minW, 0.98 - ann.x);
       const maxH = isShape ? Math.max(minH, 1.0 - ann.y) : Math.max(minH, 0.98 - ann.y);
 
+      if (ann.type === 'note') return;
       let newW = ann.width;
       let newH = ann.height;
 
@@ -1981,25 +1989,85 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
 
         if (ann.type === 'form-text') {
           const hasBorder = ann.showBorder !== false;
+          const fieldKind: FormFieldKind = ann.fieldKind || 'text';
           return (
             <div key={ann.id} onPointerDown={e => handlePointerDownDrag(e, ann)}
               onClick={e => { e.stopPropagation(); onSelectAnnotation(ann.id); }}
-              className={`absolute pointer-events-auto cursor-move touch-none text-slate-600 ${
+              className={`absolute pointer-events-auto cursor-move touch-none text-slate-700 flex items-center ${
                 hasBorder
                   ? 'border border-slate-500 bg-white'
                   : 'border border-dashed border-slate-300 bg-white/60'
               } ${isSelected ? 'ring-2 ring-blue-500' : ''}`}
               style={{ left: ann.x * pageWidth, top: ann.y * pageHeight, width: ann.width * pageWidth, height: ann.height * pageHeight, zIndex: isSelected ? 35 : undefined }}>
-              <span className="block truncate px-1 text-xs">{ann.name || 'Formularfeld'}</span>
+              {fieldKind === 'checkbox' ? (
+                <div className="w-full h-full flex items-center justify-center">
+                  {ann.defaultChecked ? <Check size={14} className="text-sky-700 stroke-[3]" /> : <span className="text-[10px] text-slate-400">☐</span>}
+                </div>
+              ) : fieldKind === 'dropdown' ? (
+                <div className="w-full flex items-center justify-between px-1.5 text-xs truncate">
+                  <span className="truncate">{ann.options?.[0] || ann.name || 'Auswahl'}</span>
+                  <ChevronDown size={12} className="text-slate-400 shrink-0" />
+                </div>
+              ) : fieldKind === 'date' ? (
+                <div className="w-full flex items-center justify-between px-1.5 text-xs text-slate-500 truncate">
+                  <span className="truncate">{ann.name || 'Datum'} (TT.MM.JJJJ)</span>
+                  <Calendar size={11} className="text-slate-400 shrink-0" />
+                </div>
+              ) : (
+                <span className="block truncate px-1 text-xs">{ann.name || 'Formularfeld'}</span>
+              )}
               {isSelected && <>
-                <div className="absolute left-0 bottom-full mb-1.5 flex items-center gap-1.5 rounded-xl bg-[#1D1D1F] text-white px-2 py-1.5 text-xs shadow-xl z-50 whitespace-nowrap"
+                <div className="absolute left-0 bottom-full mb-1.5 flex flex-wrap items-center gap-1.5 rounded-xl bg-[#1D1D1F] text-white px-2.5 py-1.5 text-xs shadow-xl z-50 whitespace-nowrap"
                   onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
-                  <input aria-label="Feldname" placeholder="Feldname" className="w-24 rounded text-black px-1.5 py-0.5"
+                  <select
+                    aria-label="Feldtyp"
+                    value={fieldKind}
+                    onChange={e => {
+                      const nextKind = e.target.value as FormFieldKind;
+                      onUpdateAnnotation({
+                        ...ann,
+                        fieldKind: nextKind,
+                        ...(nextKind === 'checkbox' ? { width: 0.035, height: 0.026 } : {}),
+                        ...(nextKind === 'dropdown' && (!ann.options || ann.options.length === 0)
+                          ? { options: ['Option 1', 'Option 2', 'Option 3'] }
+                          : {}),
+                      });
+                    }}
+                    className="rounded bg-white/15 text-white px-1.5 py-0.5 text-[11px] font-semibold focus:outline-none"
+                  >
+                    <option value="text" className="text-black">Textfeld</option>
+                    <option value="checkbox" className="text-black">Checkbox</option>
+                    <option value="dropdown" className="text-black">Dropdown</option>
+                    <option value="date" className="text-black">Datum</option>
+                  </select>
+                  <input aria-label="Feldname" placeholder="Feldname" className="w-24 rounded text-black px-1.5 py-0.5 text-[11px]"
                     value={ann.name} onChange={e => onUpdateAnnotation({ ...ann, name: e.target.value })} />
-                  <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={ann.multiline}
-                    onChange={e => onUpdateAnnotation({ ...ann, multiline: e.target.checked })} />Mehrzeilig</label>
-                  <label className="flex items-center gap-1 cursor-pointer" title="Rahmen im gespeicherten PDF anzeigen oder ausblenden"><input type="checkbox" checked={hasBorder}
-                    onChange={e => onUpdateAnnotation({ ...ann, showBorder: e.target.checked })} />Rahmen</label>
+                  {fieldKind === 'text' && (
+                    <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={ann.multiline}
+                      onChange={e => onUpdateAnnotation({ ...ann, multiline: e.target.checked })} />Mehrzeilig</label>
+                  )}
+                  {fieldKind === 'checkbox' && (
+                    <label className="flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={Boolean(ann.defaultChecked)}
+                      onChange={e => onUpdateAnnotation({ ...ann, defaultChecked: e.target.checked })} />Aktiv</label>
+                  )}
+                  {fieldKind === 'dropdown' && (
+                    <input
+                      aria-label="Dropdown-Optionen"
+                      placeholder="Optionen mit Komma…"
+                      className="w-36 rounded text-black px-1.5 py-0.5 text-[11px]"
+                      value={(ann.options || []).join(', ')}
+                      onChange={e =>
+                        onUpdateAnnotation({
+                          ...ann,
+                          options: e.target.value.split(',').map(s => s.trim()).filter(Boolean),
+                        })
+                      }
+                    />
+                  )}
+                  {fieldKind !== 'checkbox' && (
+                    <label className="flex items-center gap-1 cursor-pointer" title="Rahmen im gespeicherten PDF anzeigen oder ausblenden"><input type="checkbox" checked={hasBorder}
+                      onChange={e => onUpdateAnnotation({ ...ann, showBorder: e.target.checked })} />Rahmen</label>
+                  )}
                   {onReorderAnnotation && (
                     <>
                       <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
@@ -2037,12 +2105,108 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
           );
         }
 
+        if (ann.type === 'note') {
+          const note = ann as StickyNoteAnnotation;
+          const leftPx = note.x * pageWidth;
+          const topPx = note.y * pageHeight;
+          const noteBg = note.color || '#FEF08A';
+
+          return (
+            <div
+              key={note.id}
+              style={{
+                position: 'absolute',
+                left: `${leftPx}px`,
+                top: `${topPx}px`,
+                zIndex: isSelected ? 45 : 30,
+              }}
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelectAnnotation(note.id);
+              }}
+              onPointerDown={(e) => handlePointerDownDrag(e, note)}
+              className="pointer-events-auto cursor-move touch-none select-none"
+            >
+              {/* Haftnotiz-Pin */}
+              <div
+                style={{ backgroundColor: noteBg }}
+                className={`w-7 h-7 rounded-xl border border-black/15 shadow-md flex items-center justify-center transition ${
+                  isSelected ? 'ring-2 ring-[#0071E3] scale-110' : 'hover:scale-105'
+                } ${note.resolved ? 'opacity-60' : ''}`}
+                title={note.text || 'Haftnotiz (klicken zum Bearbeiten)'}
+              >
+                {note.resolved ? (
+                  <Check size={14} className="text-emerald-700 stroke-[3]" />
+                ) : (
+                  <StickyNote size={14} className="text-amber-900" />
+                )}
+              </div>
+
+              {/* Aufgeklappte Notizkarte bei Auswahl */}
+              {isSelected && (
+                <div
+                  style={{ backgroundColor: noteBg }}
+                  className="absolute left-9 top-0 w-64 rounded-2xl border border-black/15 shadow-2xl p-3 space-y-2 z-50 cursor-default"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="flex items-center justify-between gap-1.5">
+                    <div className="flex items-center gap-1">
+                      {['#FEF08A', '#BBF7D0', '#FBCFE8', '#BFDBFE'].map((c) => (
+                        <button
+                          key={c}
+                          type="button"
+                          onClick={() => onUpdateAnnotation({ ...note, color: c })}
+                          style={{ backgroundColor: c }}
+                          className={`w-4 h-4 rounded-full border border-black/20 cursor-pointer ${
+                            noteBg === c ? 'ring-2 ring-slate-800 scale-110' : ''
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => onUpdateAnnotation({ ...note, resolved: !note.resolved })}
+                        className={`px-2 py-0.5 rounded-lg text-[10px] font-bold transition cursor-pointer ${
+                          note.resolved
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-black/10 text-slate-800 hover:bg-black/20'
+                        }`}
+                      >
+                        {note.resolved ? 'Erledigt ✓' : 'Abhaken'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onDeleteAnnotation(note.id)}
+                        className="p-1 rounded-lg hover:bg-rose-500 hover:text-white text-slate-700 transition cursor-pointer"
+                        title="Notiz löschen"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
+                  </div>
+                  <textarea
+                    value={note.text}
+                    onChange={(e) => onUpdateAnnotation({ ...note, text: e.target.value })}
+                    placeholder="Kommentar oder Hinweis eingeben…"
+                    rows={3}
+                    autoFocus
+                    className="w-full rounded-xl bg-white/75 border border-black/10 p-2 text-xs text-slate-900 placeholder:text-slate-400 focus:outline-none focus:bg-white resize-y"
+                  />
+                </div>
+              )}
+            </div>
+          );
+        }
+
         if (ann.type === 'highlight') {
           const hl = ann as HighlightAnnotation;
           const leftPx = hl.x * pageWidth;
           const topPx = hl.y * pageHeight;
           const widthPx = hl.width * pageWidth;
           const heightPx = hl.height * pageHeight;
+          const style = hl.style || 'highlight';
 
           return (
             <div
@@ -2064,14 +2228,38 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                 isSelected ? 'ring-2 ring-[#0071E3] ring-offset-1' : 'hover:ring-1 hover:ring-amber-500'
               }`}
             >
-              <div
-                className="w-full h-full rounded-sm pointer-events-none"
-                style={{
-                  backgroundColor: hl.color || '#FACC15',
-                  opacity: 0.42,
-                  mixBlendMode: 'multiply',
-                }}
-              />
+              {style === 'underline' ? (
+                <div
+                  className="w-full h-full pointer-events-none flex items-end"
+                >
+                  <div
+                    className="w-full rounded-full"
+                    style={{
+                      height: `${Math.max(2, Math.min(4, heightPx * 0.16))}px`,
+                      backgroundColor: hl.color || '#EF4444',
+                    }}
+                  />
+                </div>
+              ) : style === 'strikeout' ? (
+                <div className="w-full h-full pointer-events-none flex items-center">
+                  <div
+                    className="w-full rounded-full"
+                    style={{
+                      height: `${Math.max(2, Math.min(4, heightPx * 0.16))}px`,
+                      backgroundColor: hl.color || '#EF4444',
+                    }}
+                  />
+                </div>
+              ) : (
+                <div
+                  className="w-full h-full rounded-sm pointer-events-none"
+                  style={{
+                    backgroundColor: hl.color || '#FACC15',
+                    opacity: 0.42,
+                    mixBlendMode: 'multiply',
+                  }}
+                />
+              )}
               {isSelected && (
                 <>
                   <div
@@ -2079,7 +2267,32 @@ export const AnnotationLayer: React.FC<AnnotationLayerProps> = ({
                     onPointerDown={(e) => e.stopPropagation()}
                     onClick={(e) => e.stopPropagation()}
                   >
-                    {['#FACC15', '#4ADE80', '#F472B6', '#60A5FA'].map((c) => (
+                    <button
+                      type="button"
+                      onClick={() => onUpdateAnnotation({ ...hl, style: 'highlight' })}
+                      className={`p-1 rounded cursor-pointer ${style === 'highlight' ? 'bg-white/25 text-white' : 'text-gray-300 hover:bg-white/15'}`}
+                      title="Textmarker"
+                    >
+                      <Highlighter size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateAnnotation({ ...hl, style: 'underline' })}
+                      className={`p-1 rounded cursor-pointer ${style === 'underline' ? 'bg-white/25 text-white' : 'text-gray-300 hover:bg-white/15'}`}
+                      title="Unterstreichen"
+                    >
+                      <Underline size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onUpdateAnnotation({ ...hl, style: 'strikeout' })}
+                      className={`p-1 rounded cursor-pointer ${style === 'strikeout' ? 'bg-white/25 text-white' : 'text-gray-300 hover:bg-white/15'}`}
+                      title="Durchstreichen"
+                    >
+                      <Strikethrough size={12} />
+                    </button>
+                    <div className="w-[1px] h-3.5 bg-white/20 mx-0.5" />
+                    {['#FACC15', '#4ADE80', '#F472B6', '#60A5FA', '#EF4444'].map((c) => (
                       <button
                         key={c}
                         type="button"

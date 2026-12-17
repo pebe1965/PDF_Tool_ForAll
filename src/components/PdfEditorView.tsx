@@ -77,6 +77,13 @@ import {
   Lock,
   Crop,
   Paperclip,
+  ScanText,
+  FileType2,
+  StickyNote,
+  Bookmark,
+  Underline,
+  Strikethrough,
+  CheckSquare,
 } from 'lucide-react';
 import { pdfjsLib } from '../lib/pdfWorker';
 import { AnnotationLayer } from './AnnotationLayer';
@@ -120,6 +127,8 @@ import {
   ImageAnnotation,
   HighlightAnnotation,
   RedactionAnnotation,
+  FormFieldKind,
+  StickyNoteAnnotation,
   ShapeAnnotation,
   FreehandDrawingAnnotation,
   TextArtAnnotation,
@@ -175,6 +184,7 @@ type EditorTool =
   | 'add-form'
   | 'add-text'
   | 'add-highlight'
+  | 'add-note'
   | 'add-redaction'
   | 'draw-freehand';
 
@@ -214,6 +224,8 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
 
   // Active Tool & Modals
   const [activeTool, setActiveTool] = useState<EditorTool>('select');
+  const [pendingFormKind, setPendingFormKind] = useState<FormFieldKind>('text');
+  const [pendingHighlightStyle, setPendingHighlightStyle] = useState<'highlight' | 'underline' | 'strikeout'>('highlight');
   const [isSignatureModalOpen, setIsSignatureModalOpen] = useState(false);
   const [isStampModalOpen, setIsStampModalOpen] = useState(false);
   const [isFormModalOpen, setIsFormModalOpen] = useState(false);
@@ -926,11 +938,48 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     if (activeTool === 'add-form') {
       e.stopPropagation();
       const id = `field_${Date.now()}`;
-      pushAnnotationsChange(prev => [...prev, {
-        id, type: 'form-text', pageNumber: currentPage, x: Math.min(normX, 0.7), y: normY,
-        width: 0.3, height: 0.04, name: `Textfeld ${prev.filter(a => a.type === 'form-text').length + 1}`, multiline: false,
-      }]);
+      pushAnnotationsChange(prev => {
+        const nextNum = prev.filter(a => a.type === 'form-text').length + 1;
+        const isCheckbox = pendingFormKind === 'checkbox';
+        const isDropdown = pendingFormKind === 'dropdown';
+        const isDate = pendingFormKind === 'date';
+        const label = isCheckbox
+          ? `Checkbox ${nextNum}`
+          : isDropdown
+          ? `Auswahl ${nextNum}`
+          : isDate
+          ? `Datum ${nextNum}`
+          : `Textfeld ${nextNum}`;
+        return [...prev, {
+          id,
+          type: 'form-text',
+          fieldKind: pendingFormKind,
+          pageNumber: currentPage,
+          x: Math.min(normX, isCheckbox ? 0.92 : 0.7),
+          y: normY,
+          width: isCheckbox ? 0.035 : isDate ? 0.22 : 0.3,
+          height: isCheckbox ? 0.026 : 0.04,
+          name: label,
+          multiline: false,
+          ...(isDropdown ? { options: ['Option 1', 'Option 2', 'Option 3'] } : {}),
+        }];
+      });
       setSelectedAnnId(id);
+      setActiveTool('select');
+    } else if (activeTool === 'add-note') {
+      e.stopPropagation();
+      const newNote: StickyNoteAnnotation = {
+        id: `note_${Date.now()}`,
+        type: 'note',
+        pageNumber: currentPage,
+        x: Math.min(normX, 0.92),
+        y: Math.min(normY, 0.94),
+        text: '',
+        color: '#FEF08A',
+        resolved: false,
+      };
+      pushAnnotationsChange((prev) => [...prev, newNote]);
+      setSelectedAnnId(newNote.id);
       setActiveTool('select');
     } else if (activeTool === 'add-text') {
       e.stopPropagation();
@@ -961,12 +1010,13 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
       const newHl: HighlightAnnotation = {
         id: `hl_${Date.now()}`,
         type: 'highlight',
+        style: pendingHighlightStyle,
         pageNumber: currentPage,
         x: normX,
         y: Math.max(0.01, normY - 0.012),
         width: 0.28,
         height: 0.028,
-        color: '#FACC15',
+        color: pendingHighlightStyle === 'highlight' ? '#FACC15' : '#EF4444',
       };
       pushAnnotationsChange((prev) => [...prev, newHl]);
       setSelectedAnnId(newHl.id);
@@ -2333,6 +2383,9 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
     }
 
     switch (tool.id) {
+      case 'sticky-note':
+        setActiveTool(activeTool === 'add-note' ? 'select' : 'add-note');
+        break;
       case 'sketch':
         enterSketchMode();
         break;
@@ -2476,20 +2529,81 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
       return (
         <div className="space-y-3">
           <div className="space-y-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
+              <button
+                type="button"
+                aria-pressed={activeTool === 'add-highlight' && pendingHighlightStyle === 'highlight'}
+                onClick={() => {
+                  setPendingHighlightStyle('highlight');
+                  setActiveTool(
+                    activeTool === 'add-highlight' && pendingHighlightStyle === 'highlight'
+                      ? 'select'
+                      : 'add-highlight'
+                  );
+                }}
+                className={`flex flex-col items-center gap-1 px-2 py-2 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                  activeTool === 'add-highlight' && pendingHighlightStyle === 'highlight'
+                    ? 'bg-amber-400 text-amber-950 border-amber-500 shadow-sm'
+                    : 'bg-white text-slate-800 border-slate-200 hover:border-amber-400 hover:bg-amber-50'
+                }`}
+              >
+                <Highlighter size={14} />
+                <span>Marker</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={activeTool === 'add-highlight' && pendingHighlightStyle === 'underline'}
+                onClick={() => {
+                  setPendingHighlightStyle('underline');
+                  setActiveTool(
+                    activeTool === 'add-highlight' && pendingHighlightStyle === 'underline'
+                      ? 'select'
+                      : 'add-highlight'
+                  );
+                }}
+                className={`flex flex-col items-center gap-1 px-2 py-2 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                  activeTool === 'add-highlight' && pendingHighlightStyle === 'underline'
+                    ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                    : 'bg-white text-slate-800 border-slate-200 hover:border-rose-400 hover:bg-rose-50'
+                }`}
+              >
+                <Underline size={14} />
+                <span>Unterstr.</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={activeTool === 'add-highlight' && pendingHighlightStyle === 'strikeout'}
+                onClick={() => {
+                  setPendingHighlightStyle('strikeout');
+                  setActiveTool(
+                    activeTool === 'add-highlight' && pendingHighlightStyle === 'strikeout'
+                      ? 'select'
+                      : 'add-highlight'
+                  );
+                }}
+                className={`flex flex-col items-center gap-1 px-2 py-2 rounded-xl text-[11px] font-semibold border transition cursor-pointer ${
+                  activeTool === 'add-highlight' && pendingHighlightStyle === 'strikeout'
+                    ? 'bg-rose-600 text-white border-rose-600 shadow-sm'
+                    : 'bg-white text-slate-800 border-slate-200 hover:border-rose-400 hover:bg-rose-50'
+                }`}
+              >
+                <Strikethrough size={14} />
+                <span>Durchstr.</span>
+              </button>
+            </div>
+
             <button
               type="button"
-              aria-pressed={activeTool === 'add-highlight'}
-              onClick={() =>
-                setActiveTool(activeTool === 'add-highlight' ? 'select' : 'add-highlight')
-              }
-              className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                activeTool === 'add-highlight'
+              aria-pressed={activeTool === 'add-note'}
+              onClick={() => setActiveTool(activeTool === 'add-note' ? 'select' : 'add-note')}
+              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                activeTool === 'add-note'
                   ? 'bg-amber-400 text-amber-950 border-amber-500 shadow-sm'
-                  : 'bg-white text-slate-800 border-slate-200 hover:border-amber-400 hover:bg-amber-50'
+                  : 'bg-amber-50/70 text-amber-900 border-amber-200 hover:bg-amber-100/70'
               }`}
             >
-              <Highlighter size={15} />
-              <span>Textmarker setzen</span>
+              <StickyNote size={15} />
+              <span>Haftnotiz / Kommentar anheften</span>
             </button>
 
             <button
@@ -2665,21 +2779,40 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
 
           <div className="pt-2 border-t border-slate-100 space-y-1.5">
             <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 px-1">
-              Hilfsmittel &amp; Formulare
+              Formularfelder erstellen
             </div>
-            <button
-              type="button"
-              aria-pressed={activeTool === 'add-form'}
-              onClick={() => setActiveTool(activeTool === 'add-form' ? 'select' : 'add-form')}
-              className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
-                activeTool === 'add-form'
-                  ? 'bg-[#0071E3] text-white border-[#0071E3]'
-                  : 'bg-white text-slate-800 border-slate-200 hover:border-sky-400 hover:bg-sky-50/60'
-              }`}
-            >
-              <TextCursorInput size={14} />
-              <span>Formularfeld platzieren</span>
-            </button>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  { kind: 'text' as FormFieldKind, label: 'Textfeld', icon: TextCursorInput },
+                  { kind: 'checkbox' as FormFieldKind, label: 'Checkbox', icon: CheckSquare },
+                  { kind: 'dropdown' as FormFieldKind, label: 'Dropdown', icon: ChevronDown },
+                  { kind: 'date' as FormFieldKind, label: 'Datum', icon: Calendar },
+                ] as const
+              ).map((f) => {
+                const FIcon = f.icon;
+                const active = activeTool === 'add-form' && pendingFormKind === f.kind;
+                return (
+                  <button
+                    key={f.kind}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => {
+                      setPendingFormKind(f.kind);
+                      setActiveTool(active ? 'select' : 'add-form');
+                    }}
+                    className={`flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+                      active
+                        ? 'bg-[#0071E3] text-white border-[#0071E3]'
+                        : 'bg-white text-slate-800 border-slate-200 hover:border-sky-400 hover:bg-sky-50/60'
+                    }`}
+                  >
+                    <FIcon size={13} />
+                    <span>{f.label}</span>
+                  </button>
+                );
+              })}
+            </div>
 
             {formFields.length > 0 && (
               <button
@@ -3033,6 +3166,38 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                 >
                   <Paperclip size={13} />
                   <span>Bereinigen &amp; Anhänge</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeWorkspaceMode?.('ocr')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <ScanText size={13} />
+                  <span>OCR Texterkennung</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeWorkspaceMode?.('export_office')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <FileType2 size={13} />
+                  <span>PDF → Word</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeWorkspaceMode?.('bookmarks_links')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <Bookmark size={13} />
+                  <span>Lesezeichen &amp; Links</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeWorkspaceMode?.('batch')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-violet-50 hover:bg-violet-100 text-violet-700 text-xs font-semibold transition cursor-pointer"
+                >
+                  <Layers size={13} />
+                  <span>PDF-Stapel</span>
                 </button>
                 <button
                   type="button"
@@ -3513,9 +3678,14 @@ export const PdfEditorView: React.FC<PdfEditorViewProps> = ({
                     <span>
                       {activeTool === 'add-text' &&
                         'Klicke auf die PDF-Seite, um das Textfeld zu platzieren.'}
-                      {activeTool === 'add-form' && 'Klicke auf die Seite, um ein ausfüllbares Formularfeld zu platzieren.'}
+                      {activeTool === 'add-form' && 'Klicke auf die Seite, um das gewählte Formularfeld zu platzieren.'}
+                      {activeTool === 'add-note' && 'Klicke auf die Seite, um eine Haftnotiz / Kommentar-Pin anzuheften.'}
                       {activeTool === 'add-highlight' &&
-                        'Klicke auf die Stelle im PDF, die du mit dem Textmarker hervorheben möchtest.'}
+                        (pendingHighlightStyle === 'underline'
+                          ? 'Klicke auf die Stelle im PDF, um eine Unterstreichung zu setzen.'
+                          : pendingHighlightStyle === 'strikeout'
+                          ? 'Klicke auf die Stelle im PDF, um Text durchzustreichen.'
+                          : 'Klicke auf die Stelle im PDF, die du mit dem Textmarker hervorheben möchtest.')}
                       {activeTool === 'add-redaction' &&
                         'Klicke auf den sensiblen Bereich. Danach kannst du die Methode wählen (Balken, Verpixeln, Weichzeichnen, Milchglas) – beim Speichern wird alles unlesbar eingebrannt.'}
                     </span>

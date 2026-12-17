@@ -9,6 +9,7 @@ import {
   PDFDocument,
   PDFName,
   PDFPage,
+  PDFString,
   rgb,
   StandardFonts,
   degrees,
@@ -972,52 +973,142 @@ export async function applyAnnotationsToPdf(
 
     if (ann.type === 'form-text') {
       const form = pdfDoc.getForm();
-      const base = ann.name.trim().replace(/\./g, '·') || 'Textfeld';
+      const fieldKind = ann.fieldKind || 'text';
+      const defaultBase =
+        fieldKind === 'checkbox'
+          ? 'Kontrollkaestchen'
+          : fieldKind === 'dropdown'
+          ? 'Auswahlfeld'
+          : fieldKind === 'date'
+          ? 'Datum'
+          : 'Textfeld';
+      const base = ann.name.trim().replace(/\./g, '·') || defaultBase;
       let name = base;
       let suffix = 2;
       // Imported PDFs can also have non-terminal fields with the same prefix.
       const taken = form.getFields().map(f => f.getName());
       while (taken.some(existing => existing === name || existing.startsWith(name + '.'))) name = `${base} (${suffix++})`;
-      const field = form.createTextField(name);
       const fieldWidth = ann.width * view.width;
       const fieldHeight = ann.height * view.height;
-      const isMultiline = ann.multiline || fieldHeight >= 42;
-      if (isMultiline) field.enableMultiline();
-      const fontSize = isMultiline ? 11 : Math.min(12, Math.max(9, Math.round(fieldHeight * 0.58)));
       const formFont = fontCache.get('__form_helvetica__') || await pdfDoc.embedFont(StandardFonts.Helvetica);
       fontCache.set('__form_helvetica__', formFont);
       const left = ann.x * view.width;
       const bottom = (1 - ann.y - ann.height) * view.height;
       const showBorder = ann.showBorder !== false;
-      field.addToPage(page, {
+      const commonRect = {
         x: view.x + view.a * left + view.c * bottom,
         y: view.y + view.b * left + view.d * bottom,
         width: fieldWidth,
         height: fieldHeight,
         rotate: degrees(view.angle),
-        font: formFont,
-        textColor: rgb(0.06, 0.09, 0.16),
         backgroundColor: showBorder ? rgb(1, 1, 1) : undefined,
         borderWidth: showBorder ? 0.75 : 0,
         borderColor: showBorder ? rgb(.4, .45, .5) : undefined,
-      });
-      field.setFontSize(fontSize);
-      field.updateAppearances(formFont);
+      };
+
+      if (fieldKind === 'checkbox') {
+        const cb = form.createCheckBox(name);
+        const side = Math.min(fieldWidth, fieldHeight);
+        cb.addToPage(page, {
+          ...commonRect,
+          width: Math.max(12, side),
+          height: Math.max(12, side),
+          textColor: rgb(0.06, 0.09, 0.16),
+          borderWidth: 1,
+          borderColor: rgb(0.3, 0.35, 0.42),
+          backgroundColor: rgb(1, 1, 1),
+        });
+        if (ann.defaultChecked) cb.check();
+      } else if (fieldKind === 'dropdown') {
+        const dd = form.createDropdown(name);
+        const opts = (ann.options && ann.options.length > 0 ? ann.options : ['Option 1', 'Option 2', 'Option 3'])
+          .map((o) => sanitizeForPdf(o, formFont))
+          .filter(Boolean);
+        if (opts.length > 0) dd.addOptions(opts);
+        dd.addToPage(page, {
+          ...commonRect,
+          font: formFont,
+          textColor: rgb(0.06, 0.09, 0.16),
+        });
+        dd.setFontSize(Math.min(12, Math.max(9, Math.round(fieldHeight * 0.55))));
+        dd.updateAppearances(formFont);
+      } else {
+        const field = form.createTextField(name);
+        const isMultiline = fieldKind !== 'date' && (ann.multiline || fieldHeight >= 42);
+        if (isMultiline) field.enableMultiline();
+        const fontSize = isMultiline ? 11 : Math.min(12, Math.max(9, Math.round(fieldHeight * 0.58)));
+        field.addToPage(page, {
+          ...commonRect,
+          font: formFont,
+          textColor: rgb(0.06, 0.09, 0.16),
+        });
+        if (fieldKind === 'date') {
+          field.setText('TT.MM.JJJJ');
+        }
+        field.setFontSize(fontSize);
+        field.updateAppearances(formFont);
+      }
+    } else if (ann.type === 'note') {
+      try {
+        const noteX = Math.max(4, Math.min(pageWidth - 24, ann.x * pageWidth));
+        const noteY = Math.max(4, Math.min(pageHeight - 24, pageHeight - ann.y * pageHeight - 20));
+        const colorHex = (ann.color || '#FACC15').replace('#', '');
+        const colInt = parseInt(colorHex, 16);
+        const r = Number.isNaN(colInt) ? 0.98 : ((colInt >> 16) & 255) / 255;
+        const g = Number.isNaN(colInt) ? 0.8 : ((colInt >> 8) & 255) / 255;
+        const b = Number.isNaN(colInt) ? 0.08 : (colInt & 255) / 255;
+
+        const annotDict = pdfDoc.context.obj({
+          Type: PDFName.of('Annot'),
+          Subtype: PDFName.of('Text'),
+          Rect: [noteX, noteY, noteX + 20, noteY + 20],
+          Contents: PDFString.of(ann.text || 'Notiz'),
+          T: PDFString.of(ann.author || 'Toolbox'),
+          Name: PDFName.of('Comment'),
+          C: [r, g, b],
+          Open: false,
+        });
+        const annotRef = pdfDoc.context.register(annotDict);
+        page.node.addAnnot(annotRef);
+      } catch (err) {
+        console.error('Fehler beim Schreiben der Haftnotiz:', err);
+      }
     } else if (ann.type === 'highlight') {
       try {
         const hlX = ann.x * pageWidth;
         const hlW = ann.width * pageWidth;
         const hlH = ann.height * pageHeight;
         const hlY = pageHeight - ((ann.y + ann.height) * pageHeight);
+        const hlColor = hexToRgb(ann.color || '#FACC15');
+        const style = ann.style || 'highlight';
 
-        page.drawRectangle({
-          x: Math.max(0, hlX),
-          y: Math.max(0, hlY),
-          width: hlW,
-          height: hlH,
-          color: hexToRgb(ann.color || '#FACC15'),
-          opacity: 0.38,
-        });
+        if (style === 'underline') {
+          page.drawLine({
+            start: { x: Math.max(0, hlX), y: Math.max(1, hlY + 1.5) },
+            end: { x: Math.max(0, hlX + hlW), y: Math.max(1, hlY + 1.5) },
+            thickness: Math.max(1.5, Math.min(4, hlH * 0.14)),
+            color: hlColor,
+            opacity: 0.95,
+          });
+        } else if (style === 'strikeout') {
+          const midY = Math.max(1, hlY + hlH * 0.5);
+          page.drawLine({
+            start: { x: Math.max(0, hlX), y: midY },
+            end: { x: Math.max(0, hlX + hlW), y: midY },
+            thickness: Math.max(1.5, Math.min(4, hlH * 0.14)),
+            color: hlColor,
+            opacity: 0.95,
+          });
+        } else {
+          page.drawRectangle({
+            x: Math.max(0, hlX),
+            y: Math.max(0, hlY),
+            width: hlW,
+            height: hlH,
+            color: hlColor,
+            opacity: 0.38,
+          });
+        }
       } catch (err) {
         console.error('Fehler beim Zeichnen des Textmarkers:', err);
         throw err;
