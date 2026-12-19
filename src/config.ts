@@ -1,7 +1,7 @@
 // App configuration for versions and update checks
-export const APP_VERSION = '1.53.0';
+export const APP_VERSION = '1.53.1';
 
-export const DEFAULT_GEMINI_MODEL: string = 'gemini-3.7-flash';
+export const DEFAULT_GEMINI_MODEL: string = 'gemini-3.8-flash';
 
 // KI über NotionaryAtlas: Das Tool enthält bewusst KEINEN Gemini-Schlüssel.
 // Ein Schlüssel im ausgelieferten Code ist öffentlich — auch Base64-kodiert,

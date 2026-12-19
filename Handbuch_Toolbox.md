@@ -1,6 +1,6 @@
 # Handbuch: Toolbox – PDF, Bilder & mehr
 
-**Version:** 1.53.0  
+**Version:** 1.53.1  
 **Zielgruppe:** Einsteiger und neue Nutzer – Schritt für Schritt erklärt, ohne Vorkenntnisse  
 **Adresse der Web- & Smartphone-Version:** [toolbox.pberthold.com](https://toolbox.pberthold.com) (Smartphone: `toolbox.pberthold.com/mobil/`)
 
@@ -115,7 +115,7 @@ Rechts in der Kopfzeile findest du zusätzlich:
 - **„Gemini KI“** (lila-blauer Button zum Öffnen des KI-Assistenten)
 - **„Handbuch“** (Buch-Symbol zum direkten Öffnen dieses Schritt-für-Schritt-Handbuchs mit Kapitelübersicht und Suche – komplett lokal & offline)
 - **Update-Hinweis** (erscheint nur, wenn eine neue Version verfügbar ist)
-- **Zahnrad (Einstellungen & Updates)** mit der aktuellen Versionsnummer (z. B. `v1.53.0`)
+- **Zahnrad (Einstellungen & Updates)** mit der aktuellen Versionsnummer (z. B. `v1.53.1`)
 
 ### 4.2 Intelligente Dateierkennung auf der Startseite
 
@@ -522,7 +522,7 @@ Sie funktioniert **ohne Server, ohne KI-Aufrufe und 100 % offline auf deinem Ger
 Klicke oben rechts auf das **Zahnrad-Symbol**. Es gibt 4 Reiter:
 
 ### 16.1 Updates & Version
-- Zeigt deine installierte Version (z. B. `v1.53.0`) und bis wann die Offline-Lizenz gilt.
+- Zeigt deine installierte Version (z. B. `v1.53.1`) und bis wann die Offline-Lizenz gilt.
 - **Nach Updates suchen:** Prüft sofort auf neue Versionen.
 - **1-Klick-Update (Desktop-App):** Ist eine neue Version verfügbar, kannst du sie direkt im Tool herunterladen und installieren – die App lädt danach automatisch neu.
 - **Automatische Prüfung:** Optional beim Start im Hintergrund nach Updates suchen.

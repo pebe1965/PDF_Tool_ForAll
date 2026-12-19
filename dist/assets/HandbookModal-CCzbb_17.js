@@ -1,11 +1,11 @@
-import{c as P,r as k,j as n}from"./index-BCCH9vSJ.js";import{a1 as A,r as S,X as x}from"./App-D8EYz7uT.js";import"./pdfEngine-DLJjENAC.js";import"./projectStorage-D1QNEQ7u.js";/**
+import{c as P,r as k,j as n}from"./index-jzCVpcuF.js";import{a1 as A,r as S,X as x}from"./App-DT8zqasg.js";import"./pdfEngine-DiKsGiW6.js";import"./projectStorage-D1QNEQ7u.js";/**
  * @license lucide-react v1.55.0 - ISC
  *
  * This source code is licensed under the ISC license.
  * See the LICENSE file in the root directory of this source tree.
  */const F={name:"menu",size:24,node:[["path",{d:"M4 5h16",key:"1tepv9"}],["path",{d:"M4 12h16",key:"1lakjw"}],["path",{d:"M4 19h16",key:"1djgab"}]]};F.node;const B=P(F),v=`# Handbuch: Toolbox – PDF, Bilder & mehr
 
-**Version:** 1.53.0  
+**Version:** 1.53.1  
 **Zielgruppe:** Einsteiger und neue Nutzer – Schritt für Schritt erklärt, ohne Vorkenntnisse  
 **Adresse der Web- & Smartphone-Version:** [toolbox.pberthold.com](https://toolbox.pberthold.com) (Smartphone: \`toolbox.pberthold.com/mobil/\`)
 
@@ -120,7 +120,7 @@ Rechts in der Kopfzeile findest du zusätzlich:
 - **„Gemini KI“** (lila-blauer Button zum Öffnen des KI-Assistenten)
 - **„Handbuch“** (Buch-Symbol zum direkten Öffnen dieses Schritt-für-Schritt-Handbuchs mit Kapitelübersicht und Suche – komplett lokal & offline)
 - **Update-Hinweis** (erscheint nur, wenn eine neue Version verfügbar ist)
-- **Zahnrad (Einstellungen & Updates)** mit der aktuellen Versionsnummer (z. B. \`v1.53.0\`)
+- **Zahnrad (Einstellungen & Updates)** mit der aktuellen Versionsnummer (z. B. \`v1.53.1\`)
 
 ### 4.2 Intelligente Dateierkennung auf der Startseite
 
@@ -527,7 +527,7 @@ Sie funktioniert **ohne Server, ohne KI-Aufrufe und 100 % offline auf deinem Ger
 Klicke oben rechts auf das **Zahnrad-Symbol**. Es gibt 4 Reiter:
 
 ### 16.1 Updates & Version
-- Zeigt deine installierte Version (z. B. \`v1.53.0\`) und bis wann die Offline-Lizenz gilt.
+- Zeigt deine installierte Version (z. B. \`v1.53.1\`) und bis wann die Offline-Lizenz gilt.
 - **Nach Updates suchen:** Prüft sofort auf neue Versionen.
 - **1-Klick-Update (Desktop-App):** Ist eine neue Version verfügbar, kannst du sie direkt im Tool herunterladen und installieren – die App lädt danach automatisch neu.
 - **Automatische Prüfung:** Optional beim Start im Hintergrund nach Updates suchen.
