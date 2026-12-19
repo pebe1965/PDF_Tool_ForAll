@@ -17,12 +17,17 @@ const MailSignaturesView = lazy(() => import('./components/MailSignaturesView').
   module => ({ default: module.MailSignaturesView }),
 ));
 
+const HandbookModal = lazy(() => import('./components/HandbookModal').then(
+  module => ({ default: module.HandbookModal }),
+));
+
 export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [pdfWorkspaceMode, setPdfWorkspaceMode] = useState<PdfWorkspaceMode>('editor');
   const [sharedPdfBytes, setSharedPdfBytes] = useState<ArrayBuffer | null>(null);
   const [sharedFileName, setSharedFileName] = useState<string>('Dokument.pdf');
   const [isAiModalOpen, setIsAiModalOpen] = useState(false);
+  const [isHandbookOpen, setIsHandbookOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   // Bilder-Bereich erst beim ersten Öffnen laden, danach geöffnet lassen (Bild bleibt erhalten)
   const [imagesVisited, setImagesVisited] = useState(false);
@@ -150,6 +155,7 @@ export function App() {
           setActiveTab('pdf');
           setIsAiModalOpen(true);
         }}
+        onOpenHandbook={() => setIsHandbookOpen(true)}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
       <main className="flex-1 overflow-hidden relative">
@@ -195,6 +201,16 @@ export function App() {
           </Suspense>
         )}
       </main>
+
+      {/* Global Handbook Modal (lazy-loaded directly from Handbuch_Toolbox.md) */}
+      {isHandbookOpen && (
+        <Suspense fallback={null}>
+          <HandbookModal
+            isOpen={isHandbookOpen}
+            onClose={() => setIsHandbookOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {/* Global Settings & Update Check Modal */}
       <SettingsModal

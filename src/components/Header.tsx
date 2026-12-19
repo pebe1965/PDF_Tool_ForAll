@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, FileText, ShieldCheck, Sparkles, Settings, Mail, Image as ImageIcon } from 'lucide-react';
+import { Home, FileText, ShieldCheck, Sparkles, Settings, Mail, Image as ImageIcon, BookOpen } from 'lucide-react';
 import { APP_VERSION } from '../config';
 import { UpdateNotification } from './UpdateNotification';
 
@@ -11,6 +11,7 @@ interface HeaderProps {
   hasActiveDocument?: boolean;
   activeDocumentName?: string;
   onOpenAiAssistant?: () => void;
+  onOpenHandbook?: () => void;
   onOpenSettings?: () => void;
 }
 
@@ -70,6 +71,7 @@ export const Header: React.FC<HeaderProps> = ({
   hasActiveDocument = false,
   activeDocumentName,
   onOpenAiAssistant,
+  onOpenHandbook,
   onOpenSettings,
 }) => {
   return (
@@ -155,6 +157,18 @@ export const Header: React.FC<HeaderProps> = ({
             >
               <Sparkles size={13} className="flex-shrink-0" />
               <span><span className="hidden sm:inline">Gemini </span>KI</span>
+            </button>
+          )}
+
+          {onOpenHandbook && (
+            <button
+              type="button"
+              onClick={onOpenHandbook}
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-100/80 hover:bg-sky-50 text-slate-700 hover:text-sky-700 border border-slate-200/80 hover:border-sky-200 text-xs font-semibold transition whitespace-nowrap flex-shrink-0 cursor-pointer"
+              title="Schritt-für-Schritt-Handbuch öffnen"
+            >
+              <BookOpen size={14} className="flex-shrink-0" />
+              <span className="hidden sm:inline">Handbuch</span>
             </button>
           )}
 

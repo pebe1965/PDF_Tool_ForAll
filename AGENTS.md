@@ -159,3 +159,18 @@ aus, und für ein Release ist keiner nötig.
 - Die eigene Adresse ist in den GitHub-Pages-Einstellungen des Repos
   hinterlegt (nicht als Datei `CNAME` – bei Veröffentlichung über GitHub
   Actions wird sie ignoriert).
+
+## 5. Handbuch (`Handbuch_Toolbox.md`)
+
+- **Einzige Quelle der Wahrheit:** Der „Handbuch“-Button in der Kopfzeile
+  (`src/components/HandbookModal.tsx`) liest **`Handbuch_Toolbox.md`** direkt
+  per Vite-Raw-Import (`?raw`) in die App ein. Es gibt keine zweite
+  Handbuch-Kopie im Code.
+- **Bei jeder Handbuch-Anpassung** und **bei neuen oder geänderten Funktionen**
+  (einschließlich Releases) immer **`Handbuch_Toolbox.md`** gleich mit
+  aktualisieren — Versionsnummer oben, neue/geänderte Bedienungswege und
+  Begriffe in einfacher Nutzersprache auf Deutsch.
+- Danach neu bauen (`npm run build` bzw. im Release `./scripts/build_release.sh`),
+  damit die aktualisierte Datei sofort in der App erscheint.
+- **Keine Geheimnisse** (API-Schlüssel, Zugangsdaten) ins Handbuch schreiben —
+  es wird mit der App ausgeliefert und liegt öffentlich im Repo.
